@@ -482,6 +482,7 @@ def serve_cmd(
     from textora_engine.jobs.worker import JobWorker
     from textora_engine.storage.backend import LocalStorageBackend
     from textora_engine.api.app import create_app
+    from textora_engine.search import SearchIndexer
 
     resolved_output = output_dir.resolve()
     db = _open_platform_db(output_dir, db_path)
@@ -490,6 +491,7 @@ def serve_cmd(
 
     web_dir = Path(__file__).parent / "web" / "static"
     has_web_app = (web_dir / "index.html").is_file()
+    indexer = SearchIndexer(db)
     api_app = create_app(
         db=db,
         queue=queue,
@@ -498,6 +500,7 @@ def serve_cmd(
         media_dir=media_dir,
         loopback_only=not auth,
         web_dir=web_dir if has_web_app else None,
+        search_indexer=indexer,
     )
     console.print(f"[bold green]Starting Textora Engine API[/bold green] on [cyan]http://{host}:{port}[/cyan]")
     console.print(f"  Web app:  {f'http://{host}:{port}' if has_web_app else 'not built, see web/README.md'}")
@@ -511,13 +514,55 @@ def serve_cmd(
 
     job_worker = JobWorker(queue=queue, db=db, output_dir=resolved_output) if worker else None
     worker_thread = job_worker.start() if job_worker else None
+    indexer_thread = indexer.start()
     try:
         uvicorn.run(api_app, host=host, port=port)
     finally:
+        indexer.stop()
+        indexer_thread.join(timeout=5)
         if job_worker and worker_thread:
             # A job still running after this is picked up again once its lease expires
             job_worker.stop()
             worker_thread.join(timeout=10)
+
+
+@app.command(name="search", help="Find where something was said in all videos processed by the server.")
+def search_cmd(
+    query: List[str] = typer.Argument(..., help="Words to find. Put them in quotes to find an exact phrase."),
+    meaning: bool = typer.Option(False, "--meaning", help="Find moments that say something similar in other words."),
+    limit: int = typer.Option(10, "--limit", min=1, max=100, help="Largest number of videos to show."),
+    org_id: str = typer.Option("default_org", "--org", help="Organization whose videos to search."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    from textora_engine.db import JobRepository
+    from textora_engine.search import SearchIndexer, SearchModelState, SearchService
+
+    db = _open_platform_db(output_dir, db_path)
+    indexer = SearchIndexer(db)
+    if meaning and indexer.model_state != SearchModelState.READY:
+        typer.echo("Search by meaning needs its model. Run once: textora-engine models download search", err=True)
+        raise typer.Exit(code=1)
+    if meaning:
+        indexer.update()
+    else:
+        indexer.index_words()
+
+    service, jobs, text = SearchService(db, indexer), JobRepository(db), " ".join(query)
+    if meaning:
+        videos: dict = {}
+        for moment in service.by_meaning(org_id, text):
+            videos.setdefault(moment["job_id"], []).append(moment)
+    else:
+        videos = {v["job_id"]: v["moments"] for v in service.by_words(org_id, text, limit=limit)["videos"]}
+    for job_id, moments in list(videos.items())[:limit]:
+        job = jobs.get_job(job_id)
+        typer.echo(job.metadata.get("title") or job.source_uri)
+        for moment in moments:
+            minutes, seconds = divmod(int(moment["start"]), 60)
+            typer.echo(f"  {minutes}:{seconds:02d}  {''.join(p['text'] for p in moment['snippet'])}")
+    if not videos:
+        typer.echo("Nothing found")
 
 
 keys_app = typer.Typer(help="Create, list, and revoke API keys for the REST API.", no_args_is_help=True)
@@ -586,38 +631,43 @@ def revoke_key_cmd(
     console.print(f"Revoked {key_id}")
 
 
-models_app = typer.Typer(help="Download speech models, so that video files work without internet.", no_args_is_help=True)
+models_app = typer.Typer(help="Download speech and search models, so that they work without internet.", no_args_is_help=True)
 app.add_typer(models_app, name="models")
 
 SPEECH_MODELS = ("tiny", "base", "small", "medium", "large-v3")
+SEARCH_MODEL = "search"
 
 
-@models_app.command(name="download", help="Download speech models once, for use without internet.")
+@models_app.command(name="download", help="Download models once, for use without internet.")
 def download_models_cmd(
-    names: List[str] = typer.Argument(..., help="Models: tiny, base, small, medium, or large-v3."),
+    names: List[str] = typer.Argument(..., help="Speech models: tiny, base, small, medium, or large-v3. For search by meaning: search."),
 ):
     from textora_engine.exceptions import TextoraEngineError
+    from textora_engine.search import get_search_model
     from textora_engine.stt.faster_whisper_provider import get_model
 
-    unknown = [name for name in names if name not in SPEECH_MODELS]
+    known = (*SPEECH_MODELS, SEARCH_MODEL)
+    unknown = [name for name in names if name not in known]
     if unknown:
-        raise typer.BadParameter(f"Unknown model '{unknown[0]}'. Use one of: {', '.join(SPEECH_MODELS)}")
+        raise typer.BadParameter(f"Unknown model '{unknown[0]}'. Use one of: {', '.join(known)}")
     for name in names:
-        console.print(f"Getting speech model {name}")
+        console.print(f"Getting {name} model")
         try:
-            get_model(name)
+            get_search_model() if name == SEARCH_MODEL else get_model(name)
         except TextoraEngineError as e:
             console.print(f"[bold red]{e}[/bold red]")
             raise typer.Exit(code=1)
         console.print(f"{name} is ready to use without internet")
 
 
-@models_app.command(name="list", help="Show which speech models are on this computer.")
+@models_app.command(name="list", help="Show which models are on this computer.")
 def list_models_cmd():
+    from textora_engine.search import find_search_model
     from textora_engine.stt.faster_whisper_provider import find_model
 
     for name in SPEECH_MODELS:
         typer.echo(f"{name:<10}{'ready' if find_model(name) else 'not downloaded'}")
+    typer.echo(f"{SEARCH_MODEL:<10}{'ready' if find_search_model() else 'not downloaded'}")
 
 
 def main():

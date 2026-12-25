@@ -7,9 +7,27 @@ import { Intake } from "./views/Intake";
 import { KeyGate } from "./views/KeyGate";
 import { Library } from "./views/Library";
 import { Progress } from "./views/Progress";
+import { Search } from "./views/Search";
 import { TranscriptView } from "./views/TranscriptView";
 
-const openJobId = () => /^#\/v\/([\w-]+)$/.exec(location.hash)?.[1] ?? null;
+interface Route {
+  jobId: string | null;
+  /** The moment to open the video at, in seconds. */
+  at: number | null;
+  search: string | null;
+}
+
+function readRoute(): Route {
+  const [, jobId = null, at] = /^#\/v\/([\w-]+)(?:\/(\d+(?:\.\d+)?))?$/.exec(location.hash) ?? [];
+  const search = /^#\/search(?:\/(.*))?$/.exec(location.hash);
+  let query = "";
+  try {
+    query = decodeURIComponent(search?.[1] ?? "");
+  } catch {
+    // A link that was cut off in the middle of a character
+  }
+  return { jobId, at: at ? Number(at) : null, search: search ? query : null };
+}
 export const openJob = (id: string | null) => {
   location.hash = id ? `/v/${id}` : "/";
 };
@@ -19,7 +37,8 @@ export function App() {
   const [needsKey, setNeedsKey] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
-  const [jobId, setJobId] = useState(openJobId);
+  const [route, setRoute] = useState(readRoute);
+  const { jobId } = route;
   const [missing, setMissing] = useState<string | null>(null);
 
   const fail = useCallback((error: unknown) => {
@@ -46,7 +65,7 @@ export function App() {
 
   useEffect(() => {
     const move = () => {
-      setJobId(openJobId());
+      setRoute(readRoute());
       scrollTo(0, true);
     };
     addEventListener("hashchange", move);
@@ -95,8 +114,8 @@ export function App() {
   }, [jobId, jobs, job, fail]);
 
   useEffect(() => {
-    document.title = job ? `${titleOf(job)} | Textora` : "Textora";
-  }, [job]);
+    document.title = job ? `${titleOf(job)} | Textora` : route.search !== null ? "Search | Textora" : "Textora";
+  }, [job, route.search]);
 
   const added = (next: Job) => {
     setJobs((all) => [next, ...(all ?? []).filter((j) => j.id !== next.id)]);
@@ -118,6 +137,7 @@ export function App() {
       <header className="bar">
         <a className="wordmark" href="#/">Textora</a>
         <nav aria-label="Main">
+          {session && <a href="#/search">Search</a>}
           <a href="/?about">About Textora</a>
           <a href="/developer/">Developer</a>
           {session?.requires_key && getKey() && (
@@ -134,8 +154,10 @@ export function App() {
         </div>
       )}
       <main>
-        {reading && job ? (
-          <TranscriptView key={job.id} job={job} canDelete={session?.can_delete ?? false} onDeleted={deleted} onError={fail} />
+        {route.search !== null && session ? (
+          <Search initial={route.search} onError={fail} />
+        ) : reading && job ? (
+          <TranscriptView key={`${job.id} ${route.at}`} job={job} at={route.at} canDelete={session?.can_delete ?? false} onDeleted={deleted} onError={fail} />
         ) : (
           <>
             <section className="stage">

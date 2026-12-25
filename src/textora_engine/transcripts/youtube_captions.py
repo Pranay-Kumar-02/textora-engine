@@ -65,7 +65,7 @@ class YouTubeCaptionRetriever:
     ) -> RawTranscript:
         """
         Fetch transcript tracks from YouTube.
-        If target_language is 'auto', picks the best available transcript (manual preferred).
+        If target_language is 'auto', picks the spoken language where it is known (manual preferred).
         If target_language is specified (e.g. 'en', 'es'), searches for that language.
         """
         attempt = 0
@@ -115,6 +115,10 @@ class YouTubeCaptionRetriever:
             # Auto language: prioritize manual tracks over generated tracks
             manuals = [t for t in available_tracks if not t.is_generated]
             generated = [t for t in available_tracks if t.is_generated]
+            if generated:
+                # YouTube generates captions in the spoken language, so the other languages are translations
+                spoken = generated[0].language_code.lower().split("-")[0]
+                manuals = [t for t in manuals if t.language_code.lower().split("-")[0] == spoken]
             if prefer_manual and manuals:
                 chosen = manuals[0]
             elif generated:

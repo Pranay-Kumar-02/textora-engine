@@ -37,6 +37,38 @@ export interface Transcript {
   segments: { start: number; end: number; text: string }[];
 }
 
+export type Snippet = { text: string; match: boolean }[];
+
+export interface Moment {
+  start: number;
+  snippet: Snippet;
+}
+
+export interface VideoMatch {
+  job: Job;
+  duration: number;
+  moment_count: number;
+  starts: number[];
+  moments: Moment[];
+}
+
+export interface SearchResult {
+  query: string;
+  video_count: number;
+  moment_count: number;
+  truncated: boolean;
+  videos: VideoMatch[];
+}
+
+export interface SearchStatus {
+  model: "unsupported" | "missing" | "downloading" | "failed" | "ready";
+  can_download: boolean;
+  videos: number;
+  finished_videos: number;
+  passages: number;
+  understood: number;
+}
+
 export interface Settings {
   language: string;
   stt_model: string;
@@ -95,6 +127,13 @@ export const api = {
 
   artifactContent: (jobId: string, artifactId: string, signal?: AbortSignal) =>
     request(`/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactId)}/content`, { signal }),
+
+  search: (query: string, options: { limit?: number; offset?: number; job_id?: string }, signal?: AbortSignal) =>
+    get<SearchResult>(`/v1/search?${new URLSearchParams({ q: query, ...Object.fromEntries(Object.entries(options).map(([k, v]) => [k, String(v)])) })}`, signal),
+  searchMeaning: async (query: string, signal?: AbortSignal) =>
+    (await get<{ moments: (Moment & { job: Job })[] }>(`/v1/search?${new URLSearchParams({ q: query, mode: "meaning" })}`, signal)).moments,
+  searchStatus: () => get<SearchStatus>("/v1/search/status"),
+  downloadSearchModel: () => request("/v1/search/model", { method: "POST" }),
 
   submit: async (source: string, settings: Settings, title?: string): Promise<Job> => {
     const response = await request("/v1/jobs", {

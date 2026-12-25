@@ -25,9 +25,9 @@ cd web && npm run dev
 
 ## Pages
 
-It is one website. `index.html` and `site/` are the front page at `/`, and `app/index.html` and `src/` are the app at `/app/`. They share the tape machine, colors, and fonts. After the first visit, `public/enter.js` sends people from the front page to the app; **About Textora** in the app leads back.
+It is one website. `index.html` and `site/` are the front page at `/`, and `app/index.html` and `src/` are the app at `/app/`. `developer/index.html` is the page about the developer at `/developer/`. They share the tape machine, colors, and fonts. After the first visit, `public/enter.js` sends people from the front page to the app; **About Textora** in the app leads back.
 
-`npm run build:site` writes a public copy of the front page to `dist-site/`, which any web host can serve, also from a subdirectory. It has install steps in place of the app, because the app needs Textora running on a computer. `npm run site` shows it with live reload at http://localhost:8140. The parts that differ are marked in `index.html`.
+`npm run build:site` writes a public copy of the front page and the developer page to `dist-site/`, which any web host can serve, also from a subdirectory. It has install steps in place of the app, because the app needs Textora running on a computer. `npm run site` shows it with live reload at http://localhost:8140. The parts that differ are marked in `index.html`.
 
 The example in `site/sample/` is real output of `textora-engine`.
 

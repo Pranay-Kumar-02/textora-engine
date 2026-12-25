@@ -119,6 +119,7 @@ export function App() {
         <a className="wordmark" href="#/">Textora</a>
         <nav aria-label="Main">
           <a href="/?about">About Textora</a>
+          <a href="/developer/">Developer</a>
           {session?.requires_key && getKey() && (
             <button className="quiet" onClick={() => { setKey(null); setSession(null); setJobs(null); setNeedsKey(true); }}>
               Sign out

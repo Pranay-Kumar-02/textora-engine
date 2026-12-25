@@ -1,0 +1,47 @@
+.me { position: relative; display: grid; grid-template-columns: minmax(0, 32rem) minmax(0, 1fr); align-items: center; min-height: calc(100svh - 4.5rem); padding: 0 var(--edge); }
+.me-copy { position: relative; z-index: 1; padding: 2rem 0 4rem; }
+/* The photo is cropped to the face and the helmet */
+.me-photo { width: 12rem; height: 12rem; margin-bottom: 1.75rem; border-radius: 10px; overflow: hidden; }
+.me-photo img { display: block; width: 185%; height: auto; margin-left: -27%; }
+/* The machine is wider than its picture, so it fades out towards the words */
+.me-machine { position: absolute; inset: -4.5rem 0 0 44%; mask-image: linear-gradient(90deg, transparent, #000 14%); }
+.me-machine canvas { display: block; width: 100%; height: 100%; opacity: 0; transition: opacity 0.9s; }
+.me-machine canvas.is-ready { opacity: 1; }
+
+.facts { margin: 0; }
+.facts div { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0.25rem 1.5rem; padding: 1.0625rem 0; border-top: 1px solid var(--line); font-size: 1.0625rem; }
+.facts dt { font-weight: 560; }
+.facts dd { margin: 0; color: var(--soft); }
+.facts a { color: var(--text); text-underline-offset: 0.25em; }
+
+.projects { margin-top: 2.5rem; }
+.projects a { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0.25rem clamp(2rem, 6vw, 6rem); align-items: baseline; padding: 1.25rem 0; border-top: 1px solid var(--line); text-decoration: none; }
+.projects strong { font-size: 1.375rem; font-weight: 600; font-stretch: 106%; }
+.projects span { color: var(--soft); font-size: 1.0625rem; }
+.projects a:hover strong { color: var(--lamp); }
+
+.links { margin-top: 2rem; }
+.links li { display: grid; grid-template-columns: 6rem minmax(0, 1fr); align-items: center; }
+.links span { color: var(--soft); }
+.links a { padding: 0.625rem 0; overflow-wrap: anywhere; text-underline-offset: 0.25em; }
+.links a:hover { color: var(--lamp); }
+
+.write { display: grid; gap: 0.5rem; }
+.write label:not(:first-child) { margin-top: 0.75rem; }
+.write textarea { width: 100%; padding: 0.75rem 0.875rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; resize: vertical; }
+.write .button { justify-self: start; margin-top: 1rem; }
+.write-note { margin-top: 0.5rem; color: var(--soft); }
+
+@media (max-width: 56rem) {
+  .me { display: block; min-height: 0; }
+  .me-copy { padding: 1rem 0 0; }
+  .me-machine { position: relative; inset: auto; mask-image: none; height: min(125vw, 38rem); margin: 1rem calc(-1 * var(--edge)) 0; }
+}
+@media (max-width: 40rem) {
+  .facts div, .projects a { grid-template-columns: minmax(0, 1fr); }
+  .me-photo { width: 10rem; height: 10rem; margin-bottom: 1.25rem; }
+  .me .actions { flex-wrap: wrap; gap: 0.75rem; }
+}
+@media (max-width: 30rem) {
+  .bar nav a[href="../?about"] { display: none; }
+}

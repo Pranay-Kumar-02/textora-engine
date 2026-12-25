@@ -186,5 +186,5 @@ mark.current { background: var(--lamp); color: var(--ink); }
   .meter.unknown span { width: 100%; opacity: 0.45; animation: none; }
 }
 @media (max-width: 24rem) {
-  .bar nav { gap: 1rem; }
+  .bar nav { gap: 0.875rem; font-size: 0.9375rem; }
 }

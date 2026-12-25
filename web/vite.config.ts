@@ -2,9 +2,9 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 /**
- * Textora is one website: the front page at / and the app at /app/.
- * A public copy (--mode public) has only the front page, because the app needs Textora running on a computer.
- * In index.html, <!--app--> ... <!--/app--> is for the first, and <!--public--> ... <!--/public--> for the second.
+ * Textora is one website: the front page at /, the app at /app/, and the developer's page at /developer/.
+ * A public copy (--mode public) leaves out the app, because the app needs Textora running on a computer.
+ * In the pages, <!--app--> ... <!--/app--> is for the first, and <!--public--> ... <!--/public--> for the second.
  */
 const frontPage = (kind: "app" | "public"): Plugin => ({
   name: "textora-front-page",
@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
       // The Python package serves the website from here
       outDir: isPublic ? "dist-site" : "../src/textora_engine/web/static",
       emptyOutDir: true,
-      rolldownOptions: { input: isPublic ? ["index.html"] : ["index.html", "app/index.html"] },
+      rolldownOptions: { input: isPublic ? ["index.html", "developer/index.html"] : ["index.html", "app/index.html", "developer/index.html"] },
       // The server's content security policy does not allow inlined fonts
       assetsInlineLimit: 0,
       // Three.js alone is over the default limit, and it loads separately from the app

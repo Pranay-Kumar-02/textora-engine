@@ -2,6 +2,9 @@ import gsap from "gsap";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
+import studioLight from "./assets/studio_small_09_1k.hdr?url";
+import walnutColor from "./assets/walnut_diff.jpg";
+import walnutRoughness from "./assets/walnut_rough.jpg";
 
 /**
  * A reel-to-reel tape machine that shows how far a job is.
@@ -38,6 +41,10 @@ export interface DeckOptions {
   onReady: () => void;
   /** Lines to print on a strip of paper that comes out of the case as the tape is played */
   paper?: PrintedLine[];
+  /** Size of the printed words, where 1 suits a long transcript */
+  printSize?: number;
+  /** The fewest pixels to draw for each CSS pixel. More makes printed words sharper on an ordinary screen, but costs speed */
+  minPixelRatio?: number;
   /** Starts with this shot instead of the default view. Change it with direct() */
   shot?: Shot;
 }
@@ -75,7 +82,7 @@ function canvasTexture(width: number, height: number, draw: (c: CanvasRenderingC
   draw(canvas.getContext("2d")!);
   const texture = new THREE.CanvasTexture(canvas);
   if (color) texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
+  texture.anisotropy = 16;
   return texture;
 }
 
@@ -157,9 +164,11 @@ const meterFace = () =>
   });
 
 /** The transcript as it is printed, with the first line at the top. */
-const printedPaper = (lines: PrintedLine[]) =>
-  canvasTexture(1536, Math.round((1536 * PAPER.length) / PAPER.width), (c) => {
-    const { width, height } = c.canvas;
+const printedPaper = (lines: PrintedLine[], print: number) =>
+  canvasTexture(2304, Math.round((2304 * PAPER.length) / PAPER.width), (c) => {
+    // Drawn in units of a sheet 1536 wide, with more pixels so that the words stay sharp up close
+    c.scale(1.5, 1.5);
+    const [width, height] = [c.canvas.width / 1.5, c.canvas.height / 1.5];
     c.fillStyle = "#eef0ec";
     c.fillRect(0, 0, width, height);
     // Fibres, so that the paper is not a flat colour up close
@@ -167,14 +176,15 @@ const printedPaper = (lines: PrintedLine[]) =>
       c.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,.35)" : "rgba(120,125,115,.07)";
       c.fillRect(Math.random() * width, Math.random() * height, 1 + Math.random() * 7, 1);
     }
-    const [left, right, size, leading] = [290, width - 110, 52, 74];
-    let y = 170;
+    const [left, right, size, leading] = [110 + 180 * print, width - 100, 52 * print, 74 * print];
+    let y = 110 + 60 * print;
     for (const { time, text } of lines) {
-      c.fillStyle = "#6a6f69";
-      c.font = "500 38px 'Archivo Variable', sans-serif";
+      c.fillStyle = "#2f3531";
+      c.font = `600 ${38 * print}px 'Archivo Variable', sans-serif`;
       c.fillText(time, 110, y);
-      c.fillStyle = "#1c2224";
-      c.font = `400 ${size}px 'Source Serif 4 Variable', serif`;
+      // Black and a little heavy, because the light on the paper washes the ink out
+      c.fillStyle = "#000000";
+      c.font = `560 ${size}px 'Source Serif 4 Variable', serif`;
       let row = "";
       for (const word of text.split(" ")) {
         if (row && c.measureText(`${row} ${word}`).width > right - left) {
@@ -184,7 +194,7 @@ const printedPaper = (lines: PrintedLine[]) =>
         } else row = row ? `${row} ${word}` : word;
       }
       c.fillText(row, left, y);
-      y += leading + 34;
+      y += leading + 34 * print;
       if (y > height - 60) break;
     }
   });
@@ -206,9 +216,9 @@ function flangeGeometry(): THREE.ExtrudeGeometry {
   });
 }
 
-export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, shot: firstShot }: DeckOptions): Deck {
+export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, printSize = 1, minPixelRatio = 1, shot: firstShot }: DeckOptions): Deck {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(Math.max(devicePixelRatio, minPixelRatio), 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
@@ -369,7 +379,7 @@ export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, s
   if (paper && paperGeometry) {
     add(machine, new RoundedBoxGeometry(PAPER.width + 0.34, 0.12, 0.34, 4, 0.03), darkMetal, 0, 1.86, PAPER.z);
     add(machine, new RoundedBoxGeometry(PAPER.width + 0.12, 0.05, 0.03, 3, 0.008), aluminium, 0, 1.94, PAPER.z + 0.07);
-    const sheet = new THREE.MeshStandardMaterial({ map: printedPaper(paper), roughness: 0.92, side: THREE.DoubleSide });
+    const sheet = new THREE.MeshStandardMaterial({ map: printedPaper(paper, printSize), roughness: 0.92, side: THREE.DoubleSide });
     add(machine, paperGeometry, sheet).frustumCulled = false;
     Object.assign(key.shadow.camera, { top: 6.2, bottom: -5, left: -5, right: 7, far: 20 });
   }
@@ -480,9 +490,9 @@ export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, s
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
   };
-  walnut.map = wood(`${import.meta.env.BASE_URL}deck/walnut_diff.jpg`, true);
-  walnut.roughnessMap = wood(`${import.meta.env.BASE_URL}deck/walnut_rough.jpg`, false);
-  new HDRLoader(manager).load(`${import.meta.env.BASE_URL}deck/studio_small_09_1k.hdr`, (texture) => {
+  walnut.map = wood(walnutColor, true);
+  walnut.roughnessMap = wood(walnutRoughness, false);
+  new HDRLoader(manager).load(studioLight, (texture) => {
     texture.mapping = THREE.EquirectangularReflectionMapping;
     environment = texture;
     scene.environment = texture;

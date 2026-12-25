@@ -36,6 +36,7 @@ jobs:
         python -m build --wheel
         python -m zipfile -l dist/*.whl | grep "textora_engine/web/static/index.html"
         python -m zipfile -l dist/*.whl | grep "textora_engine/web/static/app/index.html"
+        python -m zipfile -l dist/*.whl | grep "textora_engine/web/static/developer/index.html"
 
   test:
     name: Test on ${{ matrix.os }} (Python ${{ matrix.python-version }})

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1c2224" />
+    <meta name="description" content="Pranay Kumar Vonamala, the developer of Textora: what he works on, his other projects, and how to get in touch." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Pranay Kumar Vonamala, developer of Textora</title>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="bar">
+      <a class="wordmark" href="../?about">Textora</a>
+      <nav aria-label="Main">
+        <a href="../?about">About Textora</a>
+        <!--app--><a class="button plain" href="../app/">Open Textora</a><!--/app-->
+        <!--public--><a class="button plain" href="../#install">Install</a><!--/public-->
+      </nav>
+    </header>
+
+    <main id="content">
+      <section class="me">
+        <div class="me-copy">
+          <div class="me-photo"><img src="/developer/pranay.jpg" width="460" height="460" alt="Pranay holding up a motorcycle helmet" /></div>
+          <h1>Pranay Kumar Vonamala</h1>
+          <p class="lede">I made Textora. I study computer science at VIT Vellore, specializing in information security, and I build software where AI and security meet.</p>
+          <div class="actions">
+            <a class="button" href="#contact">Get in touch</a>
+            <a class="button plain" href="https://pranay-kumar-vonamala.vercel.app/">See my portfolio</a>
+          </div>
+        </div>
+        <div class="me-machine" aria-hidden="true"><canvas></canvas></div>
+      </section>
+
+      <section class="band split" aria-labelledby="work-title">
+        <div class="band-head">
+          <h2 id="work-title">What I do</h2>
+          <p>I care about systems that explain themselves, are honest about what they know, and are secure from the start.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Infosys Springboard</dt><dd>AI intern</dd></div>
+          <div><dt>10X Technologies</dt><dd>AI/ML, model training and full-stack engineering intern</dd></div>
+          <div><dt>VIT Vellore</dt><dd>B.Tech in Computer Science, Information Security, 2024 to 2028</dd></div>
+          <div><dt>Open source</dt><dd>Fixes merged into <a href="https://github.com/secdev/scapy/pull/5368">Scapy</a> and <a href="https://github.com/ogx-ai/ogx/pull/7264">OGX</a></dd></div>
+          <div><dt>Based in</dt><dd>Hyderabad, India</dd></div>
+        </dl>
+      </section>
+
+      <section class="band" aria-labelledby="projects-title">
+        <div class="band-head"><h2 id="projects-title">Other things I've built</h2></div>
+        <ul class="projects">
+          <li><a href="https://github.com/Pranay-Kumar-02/sentinel-ai"><strong>Sentinel AI</strong><span>Checks suspicious messages, links and files, and shows the evidence for each verdict</span></a></li>
+          <li><a href="https://github.com/Pranay-Kumar-02/flux-v2x"><strong>FluxV2X</strong><span>Finds unusual traffic in networks, including those between vehicles</span></a></li>
+          <li><a href="https://github.com/Pranay-Kumar-02/trafiora"><strong>Trafiora</strong><span>Diagnoses slow and unreliable database workloads</span></a></li>
+          <li><a href="https://github.com/Pranay-Kumar-02/veyra-visual-compiler"><strong>Veyra</strong><span>Shows each step a compiler takes, as you type</span></a></li>
+          <li><a href="https://github.com/Pranay-Kumar-02/supportflow-ai"><strong>SupportFlow AI</strong><span>Answers customer support questions, and asks a person to approve when needed</span></a></li>
+          <li><a href="https://github.com/Pranay-Kumar-02/spendly"><strong>Spendly</strong><span>Tracks spending, budgets and savings goals</span></a></li>
+        </ul>
+      </section>
+
+      <section class="band split" id="contact" aria-labelledby="contact-title">
+        <div class="band-head">
+          <h2 id="contact-title">Get in touch</h2>
+          <p>Write to me about an internship, working together, or a problem in Textora.</p>
+          <ul class="links">
+            <li><span>Email</span><a href="mailto:vonamala.pranay@gmail.com">vonamala.pranay@gmail.com</a></li>
+            <li><span>LinkedIn</span><a href="https://www.linkedin.com/in/pranay-kumar-vonamala/">pranay-kumar-vonamala</a></li>
+            <li><span>GitHub</span><a href="https://github.com/Pranay-Kumar-02">Pranay-Kumar-02</a></li>
+            <li><span>LeetCode</span><a href="https://leetcode.com/u/Pranayyy_/">Pranayyy_</a></li>
+          </ul>
+        </div>
+        <form class="write">
+          <label for="subject">Subject</label>
+          <input id="subject" name="subject" autocomplete="off" required maxlength="150" />
+          <label for="message">Message</label>
+          <textarea id="message" name="message" rows="7" required maxlength="1500"></textarea>
+          <button class="button" type="submit">Open in your email app</button>
+          <p class="write-note" role="status">You send it yourself from there. This page doesn't keep what you write.</p>
+        </form>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>Textora is free under the MIT license. <a href="https://github.com/Pranay-Kumar-02/textora-engine">See the code on GitHub</a>.</p>
+      <p>Lighting and wood texture from <a href="https://polyhaven.com">Poly Haven</a>.</p>
+    </footer>
+    <script type="module" src="/site/developer.ts"></script>
+  </body>
+</html>

@@ -26,7 +26,7 @@ export async function showStory(root: HTMLElement): Promise<void> {
   const beats = [...root.querySelectorAll<HTMLElement>(".beat")];
   const still = reducedMotion();
   // The paper is drawn once, so its fonts must be there first
-  await Promise.all([document.fonts.load("400 52px 'Source Serif 4 Variable'"), document.fonts.load("500 38px 'Archivo Variable'")]);
+  await Promise.all([document.fonts.load("560 52px 'Source Serif 4 Variable'"), document.fonts.load("600 38px 'Archivo Variable'")]);
 
   try {
     const { createDeck } = await import("../src/deck/scene");
@@ -35,6 +35,7 @@ export async function showStory(root: HTMLElement): Promise<void> {
     const deck = createDeck(canvas, {
       still,
       onReady: () => canvas.classList.add("is-ready"),
+      minPixelRatio: 1.25,
       paper: transcript.segments.map(({ start, text }) => ({ time: clock(start), text })),
       shot,
     });

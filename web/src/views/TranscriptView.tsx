@@ -40,12 +40,14 @@ function markSpoken(paragraph: HTMLElement | null, from = 0, to = 0): void {
 
 interface Props {
   job: Job;
+  /** The moment to open the text at, in seconds. */
+  at: number | null;
   canDelete: boolean;
   onDeleted: (job: Job) => void;
   onError: (error: unknown) => void;
 }
 
-export function TranscriptView({ job, canDelete, onDeleted, onError }: Props) {
+export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props) {
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
   const [query, setQuery] = useState("");
@@ -54,7 +56,7 @@ export function TranscriptView({ job, canDelete, onDeleted, onError }: Props) {
   const body = useRef<HTMLOListElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(job.has_media);
-  const [time, setTime] = useState<number | null>(null);
+  const [time, setTime] = useState(at);
   const unplayable = useCallback(() => setPlayable(false), []);
 
   useEffect(() => {
@@ -105,6 +107,14 @@ export function TranscriptView({ job, canDelete, onDeleted, onError }: Props) {
     markSpoken(body.current?.children[block]?.querySelector("p") ?? null, part?.from, part?.to);
     return () => markSpoken(null);
   }, [blocks, block, line, content]);
+
+  // Opened from a search: go to the line, and let the video start there
+  useEffect(() => {
+    const target = at === null ? null : (body.current?.children[blocks.findLastIndex((b) => b.start <= at + 0.05)] as HTMLElement | undefined);
+    if (!target) return;
+    const frame = requestAnimationFrame(() => scrollTo(target, true));
+    return () => cancelAnimationFrame(frame);
+  }, [at, blocks]);
 
   // Follow the video, but leave the page alone when the reader has scrolled somewhere else
   const lastBlock = useRef(-1);
@@ -198,7 +208,7 @@ export function TranscriptView({ job, canDelete, onDeleted, onError }: Props) {
               })}
             </div>
           </div>
-          {job.has_media && <Player job={job} video={video} onTime={setTime} onUnplayable={unplayable} />}
+          {job.has_media && <Player job={job} video={video} startAt={at} onTime={setTime} onUnplayable={unplayable} />}
           <ol className="text" ref={body} lang={transcript.language === "unknown" ? undefined : transcript.language}>
             {blocks.map(({ start }, i) => (
               <li key={i}>

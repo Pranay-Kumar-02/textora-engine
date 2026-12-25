@@ -4,16 +4,25 @@ import { api, type Job } from "../api";
 interface Props {
   job: Job;
   video: RefObject<HTMLVideoElement | null>;
+  startAt: number | null;
   onTime: (seconds: number) => void;
   onUnplayable: () => void;
 }
 
-export function Player({ job, video, onTime, onUnplayable }: Props) {
+export function Player({ job, video, startAt, onTime, onUnplayable }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => api.mediaLink(job.id).then(setUrl, () => { setFailed(true); onUnplayable(); }), [job.id, onUnplayable]);
   useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    const element = video.current;
+    if (!element || !startAt) return;
+    const begin = () => { element.currentTime = startAt; };
+    element.addEventListener("loadedmetadata", begin, { once: true });
+    return () => element.removeEventListener("loadedmetadata", begin);
+  }, [startAt, video]);
 
   // A link stops working after some hours, or when the server restarts. Continue with a new one
   const recover = () => {

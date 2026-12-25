@@ -19,7 +19,11 @@ export function startMotion(): void {
 }
 
 export function scrollTo(target: HTMLElement | number, immediate = false): void {
-  if (lenis) lenis.scrollTo(target, { immediate, offset: typeof target === "number" ? 0 : -innerHeight / 3 });
+  if (lenis) {
+    // It measures the page a moment after it grows, and would stop at the old end until then
+    lenis.resize();
+    lenis.scrollTo(target, { immediate, offset: typeof target === "number" ? 0 : -innerHeight / 3 });
+  }
   else if (typeof target === "number") window.scrollTo(0, target);
   else target.scrollIntoView({ block: "center" });
 }

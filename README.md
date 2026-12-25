@@ -21,7 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?style=flat-square&logo=python" alt="Python Versions">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Automated%20Tests-198%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
+  <img src="https://img.shields.io/badge/Automated%20Tests-232%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
   <img src="https://img.shields.io/badge/E2E%20Scenarios-14%2F14%20Passed-brightgreen?style=flat-square" alt="E2E Scenarios">
   <img src="https://img.shields.io/badge/Architecture-Clean%204--Layer-purple?style=flat-square" alt="Architecture">
   <img src="https://img.shields.io/badge/Storage-Content--Addressed%20SHA--256-orange?style=flat-square" alt="Storage">
@@ -319,7 +319,7 @@ Example Output:
 
 ## CLI Reference
 
-Textora Engine exposes 11 CLI commands under `textora-engine` (or the alias `textora`).
+Textora Engine exposes 12 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
 
 ```bash
 textora-engine [COMMAND] [OPTIONS]
@@ -337,6 +337,7 @@ textora-engine [COMMAND] [OPTIONS]
 | `doctor` | Inspect runtime environment, FFmpeg, Whisper, and permissions. | *(None)* | `textora-engine doctor` |
 | `repair` | Non-destructively rebuild missing manifests and unindexed files. | *(Target directory argument)* | `textora-engine repair ./data` |
 | `version` | Create or list immutable dataset release snapshots. | `action` (`create`/`list`), `--version-tag` | `textora-engine version create ./data --version-tag v1.0.0` |
+| `search` | Find where something was said in all videos processed by the server. | `--meaning`, `--limit`, `-o` | `textora-engine search "next hop" -o ./output` |
 | `serve` | Launch the Textora Engine HTTP REST API server. | `--host`, `--port`, `--output`, `--db-path` | `textora-engine serve --port 8000` |
 
 ### Key CLI Examples
@@ -390,12 +391,21 @@ To use it on your own computer without a key, start the server with `serve --no-
 
 Uploaded videos play next to their text: the line being spoken is highlighted, and a timestamp jumps to that moment. Deleting a video removes its text, its files, and the uploaded copy.
 
+### Search All Videos
+
+**Search** finds every video in which something was said, shows where in the video it comes up, and opens the text and the video at that moment. All words must be said close together. Put them in "quotes" to find them exactly in that order.
+
+It can also find moments that are close in meaning: other words for the same thing, or a question in another language than the video. This uses a free model ([multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), MIT license, about 100 languages) that runs on your own computer. Download it once, about 135 MB, from the search page or with `textora-engine models download search`. It needs the speech add-on, `pip install -e ".[server,stt]"`. Results by meaning are a guess, so an unrelated moment can appear among them.
+
+Videos from before this feature are added when the server starts.
+
 ### Use Without Internet
 
-Textora is free and needs no paid service or outside account. Video files are processed on your own computer. Internet is needed only to install Textora, to read YouTube videos, and to download each speech model once. Do that ahead of time with:
+Textora is free and needs no paid service or outside account. Video files are processed on your own computer. Internet is needed only to install Textora, to read YouTube videos, and to download each model once. Do that ahead of time with:
 
 ```bash
 textora-engine models download base   # tiny, base, small, medium, or large-v3
+textora-engine models download search # search by meaning
 textora-engine models list
 ```
 
@@ -446,6 +456,12 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 - `POST /v1/jobs/{job_id}/media-link`: Get a temporary link that plays the uploaded video.
 - `GET /v1/jobs/{job_id}/artifacts`: List verified artifacts registered to this job.
 - `GET /v1/jobs/{job_id}/artifacts/{artifact_id}/content`: Download one of them.
+
+#### Search
+- `GET /v1/search?q=next+hop`: Find the videos in which these words are said, with their moments (`limit`, `offset`). Add `job_id` for all moments of one video.
+- `GET /v1/search?q=lost+data&mode=meaning`: Find moments that say something similar, closest first.
+- `GET /v1/search/status`: How much of the text can be searched, and whether the model for search by meaning is ready.
+- `POST /v1/search/model`: Download that model in the background.
 
 #### Datasets & Versions
 - `GET /v1/datasets`: List managed datasets.
@@ -522,6 +538,10 @@ try:
         artifacts = client.jobs.list_artifacts(job_id)
         for art in artifacts:
             print(f"Artifact: {art['artifact_type']} -> {art['storage_path']}")
+
+    # 5. Find where something was said in all videos
+    for video in client.search.words("next hop")["videos"]:
+        print(video["job"]["metadata"].get("title"), video["starts"])
 
 except TextoraAPIError as e:
     print(f"API Error [{e.status_code}] ({e.error_code}): {e.message}")
@@ -675,7 +695,7 @@ python tests/test_e2e_real_world.py
 ### Verified Test Summary
 
 ```
-============================= 198 passed =============================
+============================= 232 passed =============================
 ```
 
 - **Domain & State Machine**: State transition validation, lifecycle enforcement, entity serialization.
@@ -694,7 +714,7 @@ python tests/test_e2e_real_world.py
 ```text
 src/textora_engine/
 ├── api/                      # FastAPI REST application, endpoints, and error schemas
-├── cli.py                    # Typer & Rich CLI subcommands (11 commands)
+├── cli.py                    # Typer & Rich CLI subcommands
 ├── config.py                 # TextoraConfig, profile definitions, and TOML parser
 ├── dataset/                  # Immutable dataset versioning and non-destructive repair
 ├── db/                       # SQLite WAL database connection, migrations, and repositories
@@ -715,6 +735,7 @@ src/textora_engine/
 ├── reporting/                # Terminal tables, summary statistics, and HTML dashboard
 ├── retrieval/                # RAG retrieval chunker with temporal and visual provenance
 ├── sdk/                      # Lightweight zero-dependency Python client SDK
+├── search/                   # Search in all videos, by word (SQLite FTS5) and by meaning (local model)
 ├── security/                 # SSRF validator, subprocess runner, path sanitizer, and auth
 ├── state/                    # Checkpointing and resume ledger (.state/)
 ├── storage/                  # ArtifactManager, StorageBackend, manifest and writer

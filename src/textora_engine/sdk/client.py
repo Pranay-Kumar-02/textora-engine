@@ -89,6 +89,18 @@ class JobsResource(_BaseResource):
         return self.client._request("GET", f"/v1/jobs/{job_id}/artifacts")
 
 
+class SearchResource(_BaseResource):
+    def words(self, query: str, limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+        """Videos where all words are said close together. Put a phrase in double quotes."""
+        params = urllib.parse.urlencode({"q": query, "limit": limit, "offset": offset})
+        return self.client._request("GET", f"/v1/search?{params}")
+
+    def meaning(self, query: str) -> List[Dict[str, Any]]:
+        """Moments that say something similar in other words, closest first."""
+        params = urllib.parse.urlencode({"q": query, "mode": "meaning"})
+        return self.client._request("GET", f"/v1/search?{params}")["moments"]
+
+
 class DatasetsResource(_BaseResource):
     def list(self) -> List[Dict[str, Any]]:
         return self.client._request("GET", "/v1/datasets")
@@ -118,6 +130,7 @@ class TextoraClient:
         self.timeout = timeout
 
         self.projects = ProjectsResource(self)
+        self.search = SearchResource(self)
         self.jobs = JobsResource(self)
         self.datasets = DatasetsResource(self)
 

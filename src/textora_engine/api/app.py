@@ -59,6 +59,7 @@ from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
+from textora_engine.search import SearchIndexer, SearchModelState, SearchService
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.security.auth import (
     Actor,
@@ -177,6 +178,7 @@ def create_app(
     media_dir: Optional[Path] = None,
     loopback_only: bool = False,
     web_dir: Optional[Path] = None,
+    search_indexer: Optional[SearchIndexer] = None,
 ) -> FastAPI:
     """
     Construct and configure FastAPI application.
@@ -185,6 +187,7 @@ def create_app(
     Use that only for local development, with loopback_only=True. That refuses requests sent to
     any other host name, so that a website cannot reach the server through its own domain.
     web_dir is the built web app to serve at the root path.
+    A search_indexer that was not started adds finished videos when someone searches.
     """
     app = FastAPI(
         title="Textora Engine Platform API",
@@ -200,6 +203,8 @@ def create_app(
     idemp_mgr = IdempotencyManager(db)
     version_mgr = DatasetVersionManager(db)
     dataset_dir = Path(getattr(storage, "root_dir", "./output")).resolve()
+    indexer = search_indexer or SearchIndexer(db)
+    search = SearchService(db, indexer)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / ".platform" / "uploads", limiter.limits.max_file_size_bytes)
 
@@ -559,7 +564,56 @@ def create_app(
             path, media_type=media_type, filename=f"{name}{ending}", headers={"X-Content-Type-Options": "nosniff"}
         )
 
-    # 5. Datasets & Versions
+    # 5. Search. Not async, because a search reads the database and can load a model
+    def with_job(result: Dict[str, Any], actor: Actor) -> Dict[str, Any]:
+        return {**result, "job": describe_job(get_own_job(result.pop("job_id"), actor))}
+
+    @app.get("/v1/search", tags=["Search"])
+    def search_videos(
+        q: str = Query(..., min_length=1, max_length=200),
+        mode: Literal["words", "meaning"] = "words",
+        job_id: Optional[str] = Query(None, description="Return all moments of this one video. Only for words"),
+        limit: int = Query(20, ge=1, le=100),
+        offset: int = Query(0, ge=0),
+        actor: Actor = Depends(require("read:jobs")),
+    ):
+        """
+        Find where something was said in all videos of your organization.
+        "words" finds videos in which every word is said close together. Words in double quotes must follow
+        each other. "meaning" finds moments that say something similar in other words or another language.
+        """
+        if not indexer.running:
+            indexer.index_words()
+        if mode == "meaning":
+            if not indexer.running:
+                indexer.update()
+            return {"query": q, "moments": [with_job(m, actor) for m in search.by_meaning(actor.org_id, q)]}
+        found = search.by_words(actor.org_id, q, limit=limit, offset=offset, job_id=job_id)
+        for video in found["videos"]:
+            for moment in video["moments"]:
+                del moment["job_id"], moment["complete"]
+        return {**found, "videos": [with_job(v, actor) for v in found["videos"]]}
+
+    @app.get("/v1/search/status", tags=["Search"])
+    def get_search_status(actor: Actor = Depends(require("read:jobs"))):
+        """How much of the text can be searched, and whether search by meaning is ready."""
+        return {
+            "model": indexer.model_state.value,
+            "can_download": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            **indexer.progress(actor.org_id),
+        }
+
+    @app.post("/v1/search/model", status_code=status.HTTP_202_ACCEPTED, tags=["Search"])
+    def download_search_model(actor: Actor = Depends(require("create:jobs"))):
+        """Download the free model for search by meaning, about 135 MB. It is needed only once."""
+        if indexer.model_state == SearchModelState.UNSUPPORTED:
+            raise HTTPException(status_code=409, detail='The server needs: pip install "textora-engine[stt]"')
+        if not indexer.running:
+            raise HTTPException(status_code=409, detail="Run on the server: textora-engine models download search")
+        indexer.request_model()
+        return {"model": indexer.model_state.value}
+
+    # 6. Datasets & Versions
     @app.get("/v1/datasets", tags=["Datasets"])
     async def list_datasets(actor: Actor = Depends(require("read:datasets"))):
         return [{"dataset_id": "default", "name": "Default Dataset"}]
@@ -587,7 +641,7 @@ def create_app(
         except FileNotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e))
 
-    # 6. Web app. Mounted last, so that it cannot hide an API path
+    # 7. Web app. Mounted last, so that it cannot hide an API path
     if web_dir:
         app.mount("/", WebAppFiles(directory=web_dir, html=True), name="web")
 

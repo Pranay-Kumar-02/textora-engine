@@ -21,6 +21,11 @@ dependencies = [
 stt = [
     "faster-whisper>=1.0.0",
     "imageio-ffmpeg>=0.4.9",
+    # For search by meaning. faster-whisper installs these too
+    "huggingface-hub",
+    "numpy",
+    "onnxruntime",
+    "tokenizers",
 ]
 server = [
     "fastapi>=0.100.0",

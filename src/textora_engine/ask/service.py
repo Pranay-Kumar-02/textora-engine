@@ -12,7 +12,6 @@ import logging
 from pathlib import Path
 import re
 import threading
-import time
 from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional
 
 from textora_engine.ask import model as answer_model
@@ -78,7 +77,6 @@ class AskService:
         self._model: Any = None
         # Part of the model that is downloaded, from 0 to 1
         self.downloaded = 0.0
-        self._used = 0.0
         self._unloader: Optional[threading.Timer] = None
         # One answer at a time. Two at once would each take twice as long and need more memory
         self._turn = threading.Lock()
@@ -143,7 +141,6 @@ class AskService:
                 return
             yield {"type": "done", "found": sentences > 0, "reason": None if sentences else "not_found"}
         finally:
-            self._used = time.monotonic()
             self._turn.release()
             self._unload_later(self._unload_after)
 
@@ -170,13 +167,10 @@ class AskService:
         self._unloader.start()
 
     def _unload(self) -> None:
-        # While an answer is written, its end starts a new timer
+        # Each answer restarts the timer when it ends, so nothing is due while one is written
         if self._turn.acquire(blocking=False):
-            try:
-                if time.monotonic() - self._used >= self._unload_after:
-                    self._model = None
-            finally:
-                self._turn.release()
+            self._model = None
+            self._turn.release()
 
     def _supported_sentences(
         self, model: Any, question: str, excerpts: List[Dict[str, Any]], stop: threading.Event

@@ -15,6 +15,8 @@ import uuid
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.domain.entities import AuditEventEntity
 
+logger = logging.getLogger("textora_engine.observability")
+
 
 class SensitiveDataFilter(logging.Filter):
     """Redacts API keys, Bearer tokens, and secrets from log records."""

@@ -72,7 +72,7 @@ class SQLiteDurableJobQueue(JobQueue):
             """
             UPDATE jobs
             SET state = 'QUEUED', updated_at = ?
-            WHERE id = ? AND state != 'COMPLETED'
+            WHERE id = ? AND state NOT IN ('COMPLETED', 'CANCELLED')
             """,
             (now, job.id)
         )
@@ -179,7 +179,7 @@ class SQLiteDurableJobQueue(JobQueue):
                 """
                 UPDATE jobs
                 SET state = ?, updated_at = ?, error_code = ?, error_message = ?
-                WHERE id = ?
+                WHERE id = ? AND state != 'CANCELLED'
                 """,
                 (final_state.value, now_iso, error_category, error_details, job_id)
             )

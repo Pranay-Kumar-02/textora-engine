@@ -83,6 +83,18 @@ class JobRepository:
         )
         return count > 0
 
+    def update_unfinished_job_state(self, job_id: str, state: JobState) -> bool:
+        """Update the state, and return False if the job is already finished or cancelled."""
+        count = self.db.execute(
+            """
+            UPDATE jobs
+            SET state = ?, updated_at = ?
+            WHERE id = ? AND state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
+            """,
+            (state.value, datetime.now(timezone.utc).isoformat(), job_id)
+        )
+        return count > 0
+
     def list_jobs(
         self,
         project_id: Optional[str] = None,
@@ -191,15 +203,16 @@ class APIKeyRepository:
             """
             INSERT INTO api_keys (
                 id, org_id, project_id, name, key_prefix, key_hash,
-                created_at, expires_at, revoked, last_used_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                created_at, expires_at, revoked, last_used_at, role
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 key.id, key.org_id, key.project_id, key.name, key.key_prefix, key.key_hash,
                 key.created_at.isoformat(),
                 key.expires_at.isoformat() if key.expires_at else None,
                 1 if key.revoked else 0,
-                key.last_used_at.isoformat() if key.last_used_at else None
+                key.last_used_at.isoformat() if key.last_used_at else None,
+                key.role.value
             )
         )
         return key
@@ -210,6 +223,17 @@ class APIKeyRepository:
             return None
         row["revoked"] = bool(row["revoked"])
         return APIKey.from_dict(row)
+
+    def list_keys(self, org_id: Optional[str] = None) -> List[APIKey]:
+        if org_id:
+            rows = self.db.fetchall("SELECT * FROM api_keys WHERE org_id = ? ORDER BY created_at ASC", (org_id,))
+        else:
+            rows = self.db.fetchall("SELECT * FROM api_keys ORDER BY created_at ASC")
+        return [APIKey.from_dict(r) for r in rows]
+
+    def revoke_key(self, key_id: str) -> bool:
+        """Revoke a key, and return False if there is no such active key."""
+        return self.db.execute("UPDATE api_keys SET revoked = 1 WHERE id = ? AND revoked = 0", (key_id,)) > 0
 
     def mark_used(self, key_id: str) -> None:
         now = datetime.now(timezone.utc).isoformat()

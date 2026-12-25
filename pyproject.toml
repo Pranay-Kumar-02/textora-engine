@@ -39,3 +39,6 @@ textora = "textora_engine.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"textora_engine.db" = ["migrations/*.sql"]

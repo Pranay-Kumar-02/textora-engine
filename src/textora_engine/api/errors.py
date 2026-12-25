@@ -8,6 +8,7 @@ from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
 from textora_engine.exceptions import StorageError
+from textora_engine.security.auth import AuthenticationRequiredError
 from textora_engine.security.auth import PermissionError as AuthPermissionError
 from textora_engine.security.ssrf import SecurityError
 
@@ -58,6 +59,19 @@ async def security_error_handler(request: Request, exc: SecurityError) -> JSONRe
         status_code=status.HTTP_400_BAD_REQUEST,
         retryable=False,
     )
+
+
+async def authentication_required_handler(request: Request, exc: AuthenticationRequiredError) -> JSONResponse:
+    req_id = getattr(request.state, "request_id", "unknown")
+    response = create_error_response(
+        code="AUTHENTICATION_REQUIRED",
+        message=str(exc),
+        request_id=req_id,
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        retryable=False,
+    )
+    response.headers["WWW-Authenticate"] = "Bearer"
+    return response
 
 
 async def permission_error_handler(request: Request, exc: AuthPermissionError) -> JSONResponse:

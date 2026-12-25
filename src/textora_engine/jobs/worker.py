@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import threading
-import time
 from typing import Optional
 import uuid
 
@@ -27,10 +26,35 @@ from textora_engine.domain.entities import (
 from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.jobs.retry import RetryPolicy, classify_error
-from textora_engine.models import ProcessStatus
+from textora_engine.models import ProcessStatus, TranscriptSourcePreference
 from textora_engine.pipeline import TextoraPipeline
 
 logger = logging.getLogger("textora_engine.jobs.worker")
+
+
+def build_job_config(job: Job, output_dir: Path) -> TextoraConfig:
+    """Build the pipeline configuration from the settings submitted with the job."""
+    defaults = TextoraConfig()
+    settings = job.metadata
+    multimodal = bool(settings.get("multimodal", False))
+    return TextoraConfig(
+        output_dir=output_dir,
+        language=settings.get("language", defaults.language),
+        transcript_source=TranscriptSourcePreference(
+            settings.get("transcript_source", defaults.transcript_source.value)
+        ),
+        stt_backend=settings.get("stt_backend", defaults.stt_backend),
+        stt_model=settings.get("stt_model", defaults.stt_model),
+        multimodal=multimodal,
+        multimodal_provider="local" if multimodal else defaults.multimodal_provider,
+        frame_interval_seconds=float(settings.get("frame_interval_seconds", defaults.frame_interval_seconds)),
+        export_multimodal_json=multimodal,
+        quiet=True,
+        resume=False,
+        export_srt=True,
+        export_vtt=True,
+        export_json=True,
+    )
 
 
 class JobWorker:
@@ -64,6 +88,31 @@ class JobWorker:
     def is_stopped(self) -> bool:
         return self._stop_event.is_set()
 
+    def start(self, poll_interval_seconds: float = 1.0) -> threading.Thread:
+        """Process jobs in a background thread until stop() is called."""
+        thread = threading.Thread(
+            target=self.run_forever,
+            args=(poll_interval_seconds,),
+            name=self.worker_id,
+            daemon=True,
+        )
+        thread.start()
+        return thread
+
+    def run_forever(self, poll_interval_seconds: float = 1.0) -> None:
+        """Process queued jobs until stop() is called, waiting between checks of an empty queue."""
+        logger.info(f"Worker {self.worker_id} started")
+        while not self._stop_event.is_set():
+            try:
+                processed = self.process_one()
+            except Exception:
+                # A temporary failure, such as a locked database, must not end the worker
+                logger.exception(f"Worker {self.worker_id} could not process the queue")
+                processed = False
+            if not processed:
+                self._stop_event.wait(poll_interval_seconds)
+        logger.info(f"Worker {self.worker_id} stopped")
+
     def process_one(self) -> bool:
         """
         Attempt to claim and process a single job.
@@ -87,10 +136,8 @@ class JobWorker:
 
         def _heartbeat_loop():
             interval = max(5.0, self.lease_duration / 2.0)
-            while not heartbeat_stop.is_set():
-                time.sleep(interval)
-                if not heartbeat_stop.is_set():
-                    self.queue.heartbeat(attempt.id, lease_duration_seconds=self.lease_duration)
+            while not heartbeat_stop.wait(interval):
+                self.queue.heartbeat(attempt.id, lease_duration_seconds=self.lease_duration)
 
         hb_thread = threading.Thread(target=_heartbeat_loop, daemon=True)
         hb_thread.start()
@@ -130,18 +177,13 @@ class JobWorker:
             return
 
         # 3. Configure pipeline for this project/job
-        cfg = TextoraConfig(
-            output_dir=self.output_dir,
-            quiet=True,
-            resume=False,
-            export_srt=True,
-            export_vtt=True,
-            export_json=True,
-        )
-        pipeline = TextoraPipeline(config=cfg)
+        pipeline = TextoraPipeline(config=build_job_config(job, self.output_dir))
 
-        # Update stage to TRANSCRIBING
-        self.job_repo.update_job_state(job.id, JobState.TRANSCRIBING)
+        # Update stage to TRANSCRIBING, unless the job was cancelled after it was claimed
+        if not self.job_repo.update_unfinished_job_state(job.id, JobState.TRANSCRIBING):
+            logger.info(f"Job {job.id} was cancelled before it started")
+            self.queue.acknowledge(attempt.id, final_state=JobState.CANCELLED)
+            return
         self.job_repo.update_attempt_heartbeat(attempt.id, stage=JobState.TRANSCRIBING)
 
         result = pipeline.process_single_source(source_item)
@@ -174,6 +216,11 @@ class JobWorker:
                 (txt_path.with_suffix(".srt"), ArtifactType.SRT, "SRT"),
                 (txt_path.with_suffix(".vtt"), ArtifactType.VTT, "VTT"),
                 (txt_path.with_suffix(".json"), ArtifactType.SEGMENTS_JSON, "SEGMENTS_JSON"),
+                (
+                    txt_path.with_name(f"{txt_path.stem}.multimodal.json"),
+                    ArtifactType.MULTIMODAL_JSON,
+                    "MULTIMODAL_JSON",
+                ),
             ]
             for comp_path, art_type, type_str in companions:
                 if comp_path.exists():
@@ -243,7 +290,8 @@ class JobWorker:
         exc: Exception,
         error_category: Optional[str] = None,
     ) -> None:
-        cat = error_category or str(getattr(exc, "category", "INTERNAL_ERROR"))
+        category = getattr(exc, "category", "INTERNAL_ERROR")
+        cat = error_category or str(getattr(category, "value", category))
         msg = str(exc)
 
         # Check retry policy

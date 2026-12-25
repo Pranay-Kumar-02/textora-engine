@@ -25,7 +25,7 @@ def api_test_client(tmp_path: Path):
     storage = LocalStorageBackend(tmp_path / "storage")
     metrics = MetricsRegistry()
 
-    app = create_app(db=db, queue=queue, storage=storage, metrics=metrics)
+    app = create_app(db=db, queue=queue, storage=storage, metrics=metrics, require_api_key=False)
     client = TestClient(app)
     return client, db, queue, metrics
 

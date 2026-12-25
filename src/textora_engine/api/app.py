@@ -7,18 +7,16 @@ from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from typing import Callable, Literal, Optional
 import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 
 from textora_engine.api.errors import (
-    create_error_response,
-    format_error_dict,
+    authentication_required_handler,
     generic_exception_handler,
     permission_error_handler,
     security_error_handler,
@@ -32,8 +30,11 @@ from textora_engine.db.repositories import (
     ProjectRepository,
 )
 from textora_engine.dataset.versioning import DatasetVersionManager
+from textora_engine.discovery.detector import (
+    SUPPORTED_VIDEO_EXTENSIONS,
+    YOUTUBE_ID_REGEX,
+)
 from textora_engine.domain.entities import (
-    APIKey,
     Job,
     JobState,
     Project,
@@ -48,7 +49,14 @@ from textora_engine.jobs.idempotency import (
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
-from textora_engine.security.auth import APIKeyManager, PermissionError, TenantAuthorizer
+from textora_engine.models import TranscriptSourcePreference
+from textora_engine.security.auth import (
+    Actor,
+    APIKeyManager,
+    AuthenticationRequiredError,
+    PermissionError,
+    TenantAuthorizer,
+)
 from textora_engine.security.ssrf import SecurityError, URLValidator
 from textora_engine.storage.backend import StorageBackend
 
@@ -62,14 +70,18 @@ class CreateProjectRequest(BaseModel):
 
 
 class CreateJobRequest(BaseModel):
-    source_uri: str = Field(..., description="YouTube URL, direct URL, or media path")
+    source_uri: str = Field(..., description="YouTube URL or video ID, or a video in the server's media directory")
     project_id: Optional[str] = None
-    language: str = "auto"
-    transcript_source: str = "auto"
-    stt_backend: str = "faster-whisper"
-    stt_model: str = "base"
+    language: str = Field("auto", pattern=r"^[A-Za-z]{2,4}(-[A-Za-z0-9]{2,8})*$")
+    transcript_source: TranscriptSourcePreference = TranscriptSourcePreference.AUTO
+    stt_backend: Literal["faster-whisper"] = "faster-whisper"
+    # Only known sizes: other names would make the server load or download an arbitrary model
+    stt_model: Literal[
+        "tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en",
+        "large-v1", "large-v2", "large-v3", "large", "large-v3-turbo", "turbo",
+    ] = "base"
     multimodal: bool = False
-    frame_interval_seconds: float = 10.0
+    frame_interval_seconds: float = Field(10.0, ge=0.5, le=3600.0)
     priority: int = 0
 
 
@@ -78,13 +90,46 @@ class CreateVersionRequest(BaseModel):
     dataset_name: str = "default"
 
 
+def resolve_source_uri(source_uri: str, media_dir: Optional[Path]) -> str:
+    """
+    Validate a submitted source and return the exact URL or path the worker will use.
+    Local files are limited to videos inside media_dir, so clients cannot read other server files.
+    """
+    source = source_uri.strip()
+    if "://" in source:
+        return URLValidator.validate_url(source)
+    if YOUTUBE_ID_REGEX.match(source):
+        return f"https://www.youtube.com/watch?v={source}"
+    if media_dir is None:
+        raise SecurityError(
+            "Expected a full video URL. Local files are only accepted when the server has a media directory."
+        )
+
+    root = media_dir.resolve()
+    try:
+        path = (root / source).resolve()
+        allowed = path.is_relative_to(root) and path.is_file()
+    except (OSError, ValueError):
+        allowed = False
+    if not allowed or path.suffix.lower() not in SUPPORTED_VIDEO_EXTENSIONS:
+        raise SecurityError(f"No video '{source}' in the server's media directory")
+    return str(path)
+
+
 def create_app(
     db: DatabaseBackend,
     queue: JobQueue,
     storage: StorageBackend,
     metrics: Optional[MetricsRegistry] = None,
+    require_api_key: bool = True,
+    media_dir: Optional[Path] = None,
 ) -> FastAPI:
-    """Construct and configure FastAPI application."""
+    """
+    Construct and configure FastAPI application.
+
+    With require_api_key=False, any client can act as any organization named in X-Org-ID.
+    Use that only for local development.
+    """
     app = FastAPI(
         title="Textora Engine Platform API",
         version="1.0.0",
@@ -98,6 +143,7 @@ def create_app(
     artifact_repo = ArtifactRepository(db)
     idemp_mgr = IdempotencyManager(db)
     version_mgr = DatasetVersionManager(db)
+    dataset_dir = Path(getattr(storage, "root_dir", "./output"))
 
     # Seed default organization and project if not present
     if not proj_repo.get_organization("default_org"):
@@ -111,6 +157,8 @@ def create_app(
     app.add_exception_handler(SecurityError, security_error_handler)
     app.add_exception_handler(PermissionError, permission_error_handler)
     app.add_exception_handler(StorageError, storage_error_handler)
+    app.add_exception_handler(AuthenticationRequiredError, authentication_required_handler)
+    app.add_exception_handler(Exception, generic_exception_handler)
 
     # Middleware: Request ID and Metrics Tracking
     @app.middleware("http")
@@ -167,13 +215,14 @@ def create_app(
 
     @app.get("/v1/metrics", tags=["System"])
     async def get_metrics():
+        metrics_reg.set_gauge("queue_depth", queue.get_queue_depth())
         return metrics_reg.get_snapshot()
 
-    def get_actor_org(
+    def get_actor(
         x_org_id: str = Header("default_org", alias="X-Org-ID"),
         x_api_key: Optional[str] = Header(None, alias="X-API-Key"),
         authorization: Optional[str] = Header(None),
-    ) -> str:
+    ) -> Actor:
         raw_key = x_api_key
         if not raw_key and authorization and authorization.lower().startswith("bearer "):
             raw_key = authorization[7:].strip()
@@ -182,20 +231,34 @@ def create_app(
             key_entity = APIKeyManager.verify_key(raw_key, key_repo)
             if not key_entity:
                 raise PermissionError("Invalid or revoked API key")
-            return key_entity.org_id
-        return x_org_id
+            return Actor(org_id=key_entity.org_id, role=key_entity.role, project_id=key_entity.project_id)
+
+        if require_api_key:
+            raise AuthenticationRequiredError(
+                "An API key is required. Send it in the X-API-Key header or as a bearer token."
+            )
+        if not proj_repo.get_organization(x_org_id):
+            raise HTTPException(status_code=404, detail=f"Organization {x_org_id} not found")
+        return Actor(org_id=x_org_id, role=Role.OWNER)
+
+    def require(permission: str) -> Callable[..., Actor]:
+        def authorize(actor: Actor = Depends(get_actor)) -> Actor:
+            TenantAuthorizer.check_permission(actor.role, permission)
+            return actor
+
+        return authorize
 
     # 2. Projects
     @app.post("/v1/projects", status_code=status.HTTP_201_CREATED, tags=["Projects"])
-    async def create_project(req: CreateProjectRequest, org_id: str = Depends(get_actor_org)):
+    async def create_project(req: CreateProjectRequest, actor: Actor = Depends(require("manage:projects"))):
         proj_id = f"prj_{uuid.uuid4().hex[:10]}"
-        proj = Project(id=proj_id, org_id=org_id, name=req.name, description=req.description)
+        proj = Project(id=proj_id, org_id=actor.org_id, name=req.name, description=req.description)
         proj_repo.create_project(proj)
         return proj.to_dict()
 
     @app.get("/v1/projects", tags=["Projects"])
-    async def list_projects(org_id: str = Depends(get_actor_org)):
-        projects = proj_repo.list_projects(org_id)
+    async def list_projects(actor: Actor = Depends(require("read:projects"))):
+        projects = proj_repo.list_projects(actor.org_id)
         return [p.to_dict() for p in projects]
 
     # 3. Jobs
@@ -203,18 +266,21 @@ def create_app(
     async def submit_job(
         req: CreateJobRequest,
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
-        org_id: str = Depends(get_actor_org),
+        actor: Actor = Depends(require("create:jobs")),
     ):
-        # 1. SSRF Validation for external URLs
-        if "://" in req.source_uri:
-            URLValidator.validate_url(req.source_uri)
+        # 1. Validate the source and the project it goes into
+        source_uri = resolve_source_uri(req.source_uri, media_dir)
 
-        project_id = req.project_id or "default_project"
+        project_id = req.project_id or actor.project_id or "default_project"
+        project = proj_repo.get_project(project_id)
+        if not project:
+            raise HTTPException(status_code=404, detail=f"Project {project_id} not found")
+        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=project.org_id)
 
         # 2. Compute canonical configuration hash
         config_dict = {
             "language": req.language,
-            "transcript_source": req.transcript_source,
+            "transcript_source": req.transcript_source.value,
             "stt_backend": req.stt_backend,
             "stt_model": req.stt_model,
             "multimodal": req.multimodal,
@@ -222,12 +288,12 @@ def create_app(
         }
         cfg_hash = compute_config_hash(config_dict)
 
-        # 3. Idempotency Key Resolution
-        idemp_val = idempotency_key or compute_idempotency_key(
-            org_id=org_id,
+        # 3. Idempotency Key Resolution. A client's key only applies within its organization
+        idemp_val = f"{actor.org_id}:{idempotency_key}" if idempotency_key else compute_idempotency_key(
+            org_id=actor.org_id,
             project_id=project_id,
-            source_id=req.source_uri,
-            source_uri=req.source_uri,
+            source_id=source_uri,
+            source_uri=source_uri,
             config_hash=cfg_hash,
             pipeline_version="1.0.0",
         )
@@ -235,10 +301,10 @@ def create_app(
         job_id = f"job_{uuid.uuid4().hex[:12]}"
         job = Job(
             id=job_id,
-            org_id=org_id,
+            org_id=actor.org_id,
             project_id=project_id,
-            source_id=req.source_uri,
-            source_uri=req.source_uri,
+            source_id=source_uri,
+            source_uri=source_uri,
             idempotency_key=idemp_val,
             config_hash=cfg_hash,
             pipeline_version="1.0.0",
@@ -259,19 +325,19 @@ def create_app(
         }
 
     @app.get("/v1/jobs/{job_id}", tags=["Jobs"])
-    async def get_job(job_id: str, org_id: str = Depends(get_actor_org)):
+    async def get_job(job_id: str, actor: Actor = Depends(require("read:jobs"))):
         job = job_repo.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=org_id, resource_org_id=job.org_id)
+        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
         return job.to_dict()
 
     @app.post("/v1/jobs/{job_id}/cancel", tags=["Jobs"])
-    async def cancel_job(job_id: str, org_id: str = Depends(get_actor_org)):
+    async def cancel_job(job_id: str, actor: Actor = Depends(require("cancel:jobs"))):
         job = job_repo.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=org_id, resource_org_id=job.org_id)
+        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
 
         if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
             return {"status": job.state.value, "message": "Job is already terminal"}
@@ -280,29 +346,33 @@ def create_app(
         return {"status": "CANCELLED", "job_id": job_id}
 
     @app.get("/v1/jobs/{job_id}/artifacts", tags=["Jobs"])
-    async def list_job_artifacts(job_id: str, org_id: str = Depends(get_actor_org)):
+    async def list_job_artifacts(job_id: str, actor: Actor = Depends(require("read:jobs"))):
         job = job_repo.get_job(job_id)
         if not job:
             raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=org_id, resource_org_id=job.org_id)
+        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
         artifacts = artifact_repo.list_by_job(job_id)
         return [a.to_dict() for a in artifacts]
 
     # 4. Datasets & Versions
     @app.get("/v1/datasets", tags=["Datasets"])
-    async def list_datasets():
+    async def list_datasets(actor: Actor = Depends(require("read:datasets"))):
         return [{"dataset_id": "default", "name": "Default Dataset"}]
 
     @app.get("/v1/datasets/{dataset_id}/versions", tags=["Datasets"])
-    async def list_dataset_versions(dataset_id: str):
-        versions = version_mgr.list_versions(Path("./output"))
+    async def list_dataset_versions(dataset_id: str, actor: Actor = Depends(require("read:datasets"))):
+        versions = version_mgr.list_versions(dataset_dir)
         return versions
 
     @app.post("/v1/datasets/{dataset_id}/versions", status_code=status.HTTP_201_CREATED, tags=["Datasets"])
-    async def create_dataset_version(dataset_id: str, req: CreateVersionRequest):
+    async def create_dataset_version(
+        dataset_id: str,
+        req: CreateVersionRequest,
+        actor: Actor = Depends(require("manage:datasets")),
+    ):
         try:
             ver = version_mgr.create_version(
-                output_dir=Path("./output"),
+                output_dir=dataset_dir,
                 version_tag=req.version_tag,
                 dataset_name=req.dataset_name,
             )

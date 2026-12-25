@@ -117,6 +117,7 @@ class APIKey:
     expires_at: Optional[datetime] = None
     revoked: bool = False
     last_used_at: Optional[datetime] = None
+    role: Role = Role.MEMBER
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -130,6 +131,7 @@ class APIKey:
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
             "revoked": self.revoked,
             "last_used_at": self.last_used_at.isoformat() if self.last_used_at else None,
+            "role": self.role.value,
         }
 
     @classmethod
@@ -145,6 +147,7 @@ class APIKey:
             expires_at=datetime.fromisoformat(d["expires_at"]) if d.get("expires_at") else None,
             revoked=bool(d.get("revoked", False)),
             last_used_at=datetime.fromisoformat(d["last_used_at"]) if d.get("last_used_at") else None,
+            role=Role(d.get("role", Role.MEMBER)),
         )
 
 

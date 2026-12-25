@@ -44,6 +44,7 @@ from textora_engine.reporting.summary import RunSummary
 from textora_engine.state.checkpoint import StateManager
 from textora_engine.storage.manifest import ManifestManager
 from textora_engine.storage.writer import DatasetWriter
+from textora_engine.stt import get_stt_provider
 from textora_engine.transcripts.coordinator import TranscriptCoordinator
 from textora_engine.video_understanding import VideoUnderstandingRegistry
 
@@ -64,7 +65,12 @@ class TextoraPipeline:
 
         self.coordinator = TranscriptCoordinator(
             preference=config.transcript_source,
-            stt_provider=stt_provider,
+            stt_provider=stt_provider or get_stt_provider(
+                backend=config.stt_backend,
+                model_size=config.stt_model,
+                device=config.stt_device,
+                compute_type=config.stt_compute_type,
+            ),
             target_language=config.language,
         )
         self.lang_validator = UniversalLanguageValidator(
@@ -289,6 +295,7 @@ class TextoraPipeline:
                             source=source,
                             multimodal_transcript=multimodal_transcript,
                             language_code=lang_decision.detected_language,
+                            transcript_path=saved_path,
                         )
             except Exception as e:
                 logger.warning(f"Multimodal video understanding encountered error for {source.source_id}: {e}")

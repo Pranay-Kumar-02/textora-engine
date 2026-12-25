@@ -160,13 +160,15 @@ class DatasetWriter:
         source: SourceItem,
         multimodal_transcript: MultimodalTranscript,
         language_code: str,
+        transcript_path: Optional[Path] = None,
     ) -> Dict[str, Path]:
         """
         Write optional multimodal companion files (.multimodal.md, .multimodal.json).
         Does NOT touch or modify the pure .txt transcript.
+        The files are named after transcript_path when given, so they stay matched to their transcript.
         """
         paths: Dict[str, Path] = {}
-        target_base = self.resolve_target_filepath(source, language_code, extension=".txt")
+        target_base = transcript_path or self.resolve_target_filepath(source, language_code, extension=".txt")
 
         if self.export_multimodal_md:
             md_path = target_base.with_name(f"{target_base.stem}.multimodal.md")

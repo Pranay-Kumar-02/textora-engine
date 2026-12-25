@@ -2,6 +2,7 @@
 API key management, secure hashing, and multi-tenant authorization for Textora Engine.
 """
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -18,6 +19,19 @@ class PermissionError(Exception):
     pass
 
 
+class AuthenticationRequiredError(Exception):
+    """Raised when a request that needs an API key has none."""
+    pass
+
+
+@dataclass(frozen=True)
+class Actor:
+    """The organization, project, and role a request acts as."""
+    org_id: str
+    role: Role
+    project_id: Optional[str] = None
+
+
 class APIKeyManager:
     """Handles secure API key generation, salted hashing, and constant-time verification."""
 
@@ -28,6 +42,7 @@ class APIKeyManager:
         project_id: str,
         name: str = "Default Ingest Key",
         is_test: bool = False,
+        role: Role = Role.MEMBER,
     ) -> Tuple[APIKey, str]:
         """
         Generate a new cryptographically secure API key.
@@ -50,6 +65,7 @@ class APIKeyManager:
             key_hash=key_hash,
             created_at=datetime.now(timezone.utc),
             revoked=False,
+            role=role,
         )
 
         return key_entity, raw_key
@@ -89,8 +105,8 @@ class TenantAuthorizer:
     ROLE_PERMISSIONS = {
         Role.VIEWER: {"read:jobs", "read:datasets", "read:projects"},
         Role.MEMBER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs"},
-        Role.ADMIN: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects"},
-        Role.OWNER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects", "manage:org"},
+        Role.ADMIN: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects", "manage:datasets"},
+        Role.OWNER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects", "manage:datasets", "manage:org"},
     }
 
     @classmethod

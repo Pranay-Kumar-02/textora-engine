@@ -10,11 +10,14 @@ import typer
 from rich.table import Table
 
 from textora_engine.config import TextoraConfig
+from textora_engine.db import APIKeyRepository, MigrationRunner, ProjectRepository, SQLiteDatabase
 from textora_engine.discovery.detector import discover_from_query, discover_inputs
+from textora_engine.domain.entities import Organization, Project, Role
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.pipeline import TextoraPipeline
 from textora_engine.reporting.console import console
 from textora_engine.reporting.dashboard import generate_html_report
+from textora_engine.security.auth import APIKeyManager
 from textora_engine.validation.dataset_scanner import (
     print_health_scorecard,
     print_validation_report,
@@ -464,25 +467,112 @@ def serve_cmd(
     port: int = typer.Option(8000, "--port", "-p", help="Port number."),
     output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
     db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+    worker: bool = typer.Option(True, "--worker/--no-worker", help="Process submitted jobs in this server."),
+    auth: bool = typer.Option(True, "--auth/--no-auth", help="Require an API key. --no-auth works only on a loopback host."),
+    media_dir: Optional[Path] = typer.Option(
+        None, "--media-dir", exists=True, file_okay=False, help="Directory of local videos that API clients may submit."
+    ),
 ):
+    if not auth and host not in ("127.0.0.1", "localhost", "::1"):
+        console.print("[bold red]--no-auth is only allowed on a loopback host such as 127.0.0.1.[/bold red]")
+        raise typer.Exit(code=1)
+
     import uvicorn
-    from textora_engine.db import SQLiteDatabase, MigrationRunner
     from textora_engine.jobs.queue import SQLiteDurableJobQueue
+    from textora_engine.jobs.worker import JobWorker
     from textora_engine.storage.backend import LocalStorageBackend
     from textora_engine.api.app import create_app
 
     resolved_output = output_dir.resolve()
-    resolved_db = (db_path or (resolved_output / ".platform" / "textora.db")).resolve()
-    db = SQLiteDatabase(resolved_db)
-    MigrationRunner(db).run_pending_migrations()
+    db = _open_platform_db(output_dir, db_path)
     queue = SQLiteDurableJobQueue(db)
     storage = LocalStorageBackend(resolved_output)
 
-    api_app = create_app(db=db, queue=queue, storage=storage)
+    api_app = create_app(db=db, queue=queue, storage=storage, require_api_key=auth, media_dir=media_dir)
     console.print(f"[bold green]Starting Textora Engine API[/bold green] on [cyan]http://{host}:{port}[/cyan]")
-    console.print(f"  Database: {resolved_db}")
+    console.print(f"  Database: {db.db_path}")
     console.print(f"  Storage:  {resolved_output}")
-    uvicorn.run(api_app, host=host, port=port)
+    console.print(f"  Worker:   {'running' if worker else 'off, submitted jobs stay queued'}")
+    if not auth:
+        console.print("  [bold yellow]Authentication is off. Use this for local development only.[/bold yellow]")
+    elif not any(not key.revoked for key in APIKeyRepository(db).list_keys()):
+        console.print("  [bold yellow]No API keys yet.[/bold yellow] Create one with: textora-engine keys create")
+
+    job_worker = JobWorker(queue=queue, db=db, output_dir=resolved_output) if worker else None
+    worker_thread = job_worker.start() if job_worker else None
+    try:
+        uvicorn.run(api_app, host=host, port=port)
+    finally:
+        if job_worker and worker_thread:
+            # A job still running after this is picked up again once its lease expires
+            job_worker.stop()
+            worker_thread.join(timeout=10)
+
+
+keys_app = typer.Typer(help="Create, list, and revoke API keys for the REST API.", no_args_is_help=True)
+app.add_typer(keys_app, name="keys")
+
+
+def _open_platform_db(output_dir: Path, db_path: Optional[Path]) -> SQLiteDatabase:
+    """Open the platform database that serve uses for these options."""
+    db = SQLiteDatabase(db_path or output_dir / ".platform" / "textora.db")
+    MigrationRunner(db).run_pending_migrations()
+    return db
+
+
+@keys_app.command(name="create", help="Create an API key and show it once.")
+def create_key_cmd(
+    org_id: str = typer.Option("default_org", "--org", help="Organization ID. Created if it does not exist."),
+    project_id: Optional[str] = typer.Option(None, "--project", help="Existing project ID for submitted jobs."),
+    role: str = typer.Option("member", "--role", help="Role: 'viewer', 'member', 'admin', or 'owner'."),
+    name: str = typer.Option("Default Ingest Key", "--name", help="Label to recognize the key by."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    if role.upper() not in Role.__members__:
+        raise typer.BadParameter(f"Unknown role '{role}'", param_hint="--role")
+
+    db = _open_platform_db(output_dir, db_path)
+    projects = ProjectRepository(db)
+    default_project_id = "default_project" if org_id == "default_org" else f"{org_id}_default"
+    project = projects.get_project(project_id or default_project_id)
+    if (project_id and not project) or (project and project.org_id != org_id):
+        raise typer.BadParameter(f"Organization '{org_id}' has no project '{project_id or default_project_id}'")
+
+    with db.transaction():
+        if not projects.get_organization(org_id):
+            projects.create_organization(Organization(id=org_id, name=org_id))
+        if not project:
+            project = projects.create_project(Project(id=default_project_id, org_id=org_id, name="Default Project"))
+        key, raw_key = APIKeyManager.generate_key(
+            org_id=org_id, project_id=project.id, name=name, role=Role[role.upper()]
+        )
+        APIKeyRepository(db).create_key(key)
+
+    console.print(f"Created {key.role.value} key {key.id} for organization {org_id}. Copy it now, it is not shown again:")
+    typer.echo(raw_key)
+
+
+@keys_app.command(name="list", help="List API keys without showing their secrets.")
+def list_keys_cmd(
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    for key in APIKeyRepository(_open_platform_db(output_dir, db_path)).list_keys():
+        status = "revoked" if key.revoked else "active"
+        typer.echo(f"{key.id}  {key.key_prefix}...  {key.org_id}  {key.role.value}  {status}  {key.name}")
+
+
+@keys_app.command(name="revoke", help="Revoke an API key.")
+def revoke_key_cmd(
+    key_id: str = typer.Argument(..., help="Key ID, as shown by 'keys list'."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    if not APIKeyRepository(_open_platform_db(output_dir, db_path)).revoke_key(key_id):
+        console.print(f"[bold red]No active key {key_id}[/bold red]")
+        raise typer.Exit(code=1)
+    console.print(f"Revoked {key_id}")
 
 
 def main():

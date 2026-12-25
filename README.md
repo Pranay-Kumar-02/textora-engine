@@ -21,7 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?style=flat-square&logo=python" alt="Python Versions">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Automated%20Tests-97%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
+  <img src="https://img.shields.io/badge/Automated%20Tests-144%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
   <img src="https://img.shields.io/badge/E2E%20Scenarios-14%2F14%20Passed-brightgreen?style=flat-square" alt="E2E Scenarios">
   <img src="https://img.shields.io/badge/Architecture-Clean%204--Layer-purple?style=flat-square" alt="Architecture">
   <img src="https://img.shields.io/badge/Storage-Content--Addressed%20SHA--256-orange?style=flat-square" alt="Storage">
@@ -132,7 +132,7 @@ Outputs are not treated as disposable scratch files. Every processed video produ
 - **SSRF Protection**: `URLValidator` blocks private IPv4/IPv6 ranges, link-local, loopback, cloud metadata endpoints (169.254.169.254), sensitive non-HTTP ports, and embedded URL credentials with redirect hop inspection.
 - **Subprocess Isolation**: `SubprocessRunner` runs all FFmpeg processes with `shell=False`, argument list validation, execution timeouts, and complete process-tree termination.
 - **Storage Protection**: Path traversal detection and Windows reserved-name (`CON`, `PRN`, `AUX`) sanitization.
-- **Auth & Multi-Tenancy**: High-entropy API keys (`tx_live_...`) stored as salted SHA-256 hashes, constant-time verification (`hmac.compare_digest`), RBAC (`OWNER`, `ADMIN`, `MEMBER`, `VIEWER`), and tenant boundary enforcement.
+- **Auth & Multi-Tenancy**: High-entropy API keys (`tx_live_...`) stored only as SHA-256 hashes, constant-time verification (`hmac.compare_digest`), RBAC (`OWNER`, `ADMIN`, `MEMBER`, `VIEWER`), and tenant boundary enforcement.
 
 ### 8. Native RAG Readiness
 - `TextoraChunker` splits transcripts into temporally bounded `RetrievalChunk` objects retaining chunk IDs, source URIs, dataset version, timestamps, visual frame paths, and SHA-256 provenance hashes.
@@ -376,7 +376,31 @@ Textora Engine includes a production-grade FastAPI application (`/v1/...`) with 
 textora-engine serve --host 127.0.0.1 --port 8000 --output ./output_data
 ```
 
+The server also runs a background worker that processes submitted jobs. Use `--no-worker` to only accept and queue them.
+
 Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`.
+
+### Authentication
+
+Every endpoint except health, readiness, and metrics needs an API key. Create one for the same `--output` directory as the server. The key is shown only once:
+
+```bash
+textora-engine keys create --org acme --role member --output ./output_data
+textora-engine keys list --output ./output_data
+textora-engine keys revoke <key_id> --output ./output_data
+```
+
+| Role | Can do |
+|:---|:---|
+| `viewer` | Read jobs, projects, and datasets |
+| `member` | Also submit and cancel jobs |
+| `admin`, `owner` | Also create projects and dataset versions |
+
+The key decides which organization a request belongs to. For local development, `serve --no-auth` turns keys off, but only on a loopback host.
+
+### Local Videos
+
+Clients can submit YouTube URLs. To let them submit videos stored on the server, name the directory with `serve --media-dir ./videos`. Files outside it are refused.
 
 ### API Endpoints
 
@@ -391,7 +415,7 @@ Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`.
 
 #### Jobs (Asynchronous & Idempotent)
 - `POST /v1/jobs`: Submit a video for asynchronous processing.
-  - Headers: `Idempotency-Key` *(optional)*, `X-API-Key` or `Authorization: Bearer <key>`, `X-Org-ID`.
+  - Headers: `X-API-Key` or `Authorization: Bearer <key>`, `Idempotency-Key` *(optional, unique within your organization)*. `X-Org-ID` is only used with `--no-auth`.
   - Body parameters: `source_uri`, `project_id`, `language`, `transcript_source`, `stt_model`, `multimodal`, `frame_interval_seconds`, `priority`.
 - `GET /v1/jobs/{job_id}`: Retrieve job status, stage, attempt counts, and metadata.
 - `POST /v1/jobs/{job_id}/cancel`: Request cancellation of an active or queued job.
@@ -408,6 +432,7 @@ Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`.
 # Submit an asynchronous video processing job
 curl -X POST http://127.0.0.1:8000/v1/jobs \
   -H "Content-Type: application/json" \
+  -H "X-API-Key: $TEXTORA_API_KEY" \
   -H "Idempotency-Key: ingest_run_001" \
   -d '{
     "source_uri": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -624,7 +649,7 @@ python tests/test_e2e_real_world.py
 ### Verified Test Summary
 
 ```
-============================= 97 passed in 47.51s =============================
+============================= 144 passed =============================
 ```
 
 - **Domain & State Machine**: State transition validation, lifecycle enforcement, entity serialization.
@@ -694,6 +719,7 @@ A multi-stage containerized deployment with non-root security (`textora:10001`),
 
 ```bash
 docker compose up -d
+docker compose exec api textora-engine keys create --output /app/output
 ```
 
 *`docker-compose.yml` snippet:*
@@ -719,7 +745,8 @@ To maintain strict technical honesty, the following system boundaries are docume
 1. **SQLite Concurrency Boundary**: SQLite WAL mode provides high read concurrency and safe multi-threaded writes via table serialization. Workloads exceeding 100 concurrent write operations per second should utilize PostgreSQL via the storage abstraction.
 2. **Local Frame Sampling vs. Semantic Vision**: The built-in local video understanding provider performs interval-based visual frame extraction. It does not perform OCR or semantic slide classification locally. Semantic labeling requires configuring an external vision provider.
 3. **YouTube Rate Limits**: Bulk YouTube caption extraction is subject to public IP throttling by YouTube. For large collections, use appropriate batch delays and worker bounds.
-4. **FFmpeg System Dependency**: Media extraction and frame sampling require FFmpeg on the system `PATH`. When absent, the engine gracefully reports the limitation via `textora-engine doctor`.
+4. **Shared Dataset Directory**: Jobs and projects are separated by organization, but all organizations on one server write to the same dataset directory and see the same dataset versions. Run one server per organization when that data must stay private.
+5. **FFmpeg System Dependency**: Media extraction and frame sampling require FFmpeg on the system `PATH`. When absent, the engine gracefully reports the limitation via `textora-engine doctor`.
 
 ---
 

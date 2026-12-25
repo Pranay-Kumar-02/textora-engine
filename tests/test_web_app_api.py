@@ -276,12 +276,19 @@ def test_web_app_is_served_with_security_headers_and_does_not_hide_the_api(serve
     web = tmp_path / "web"
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("<title>Textora</title>")
+    (web / "app").mkdir()
+    (web / "app" / "index.html").write_text("<title>The app</title>")
     (web / "assets" / "app-1a2b.js").write_text("1")
     client = server.client(web_dir=web)
     page = client.get("/")
     assert "Textora" in page.text
     assert "default-src 'self'" in page.headers["content-security-policy"]
     assert page.headers["cache-control"] == "no-cache"
+    for path in ("/app/", "/app"):
+        app_page = client.get(path)
+        assert "The app" in app_page.text
+        assert "default-src 'self'" in app_page.headers["content-security-policy"]
+        assert app_page.headers["cache-control"] == "no-cache"
     assert "immutable" in client.get("/assets/app-1a2b.js").headers["cache-control"]
     assert client.get("/v1/health").json()["status"] == "healthy"
     assert client.get("/v1/jobs").status_code == 401

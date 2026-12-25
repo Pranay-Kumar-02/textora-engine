@@ -3,9 +3,6 @@ html { scrollbar-gutter: auto; }
 .skip { position: fixed; z-index: 10; top: 0.5rem; left: 0.5rem; padding: 0.75rem 1rem; border-radius: 6px; background: var(--lamp); color: var(--ink); transform: translateY(-200%); }
 .skip:focus { transform: none; }
 .site-bar { position: absolute; z-index: 4; inset: 0 0 auto; }
-.site-bar nav { display: flex; align-items: center; gap: 1.75rem; }
-.site-bar nav a:not(.button) { padding: 0.75rem 0; color: var(--soft); text-decoration: none; }
-.site-bar nav a:not(.button):hover { color: var(--text); text-decoration: underline; text-underline-offset: 0.3em; }
 .site-bar .button { min-height: 2.75rem; }
 
 /* The story: the machine stays in view while the words pass */
@@ -24,6 +21,7 @@ html { scrollbar-gutter: auto; }
 .beat h2 + p { margin-top: 1rem; max-width: 27rem; color: var(--soft); font-size: 1.125rem; }
 
 .band { padding: clamp(4.5rem, 9vw, 8rem) var(--edge); border-top: 1px solid var(--raised); }
+.band-head .button { margin-top: 1.75rem; }
 .band h2 { font-size: clamp(1.75rem, 3vw, 2.5rem); line-height: 1.12; letter-spacing: -0.016em; }
 .band-head p { margin-top: 1rem; max-width: 36rem; color: var(--soft); font-size: 1.0625rem; }
 .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 3rem clamp(2rem, 6vw, 6rem); align-items: start; }
@@ -106,4 +104,7 @@ h3 { margin: 0; font-size: 1.1875rem; font-weight: 600; font-stretch: 106%; }
   .beat:first-of-type { align-items: start; padding-top: 5rem; padding-bottom: 1.5rem; }
   .beat h1 { font-size: 1.875rem; }
   .beat .lede, .beat h2 + p { font-size: 1rem; }
+}
+@media (max-width: 24rem) {
+  .site-bar nav a[href^="https"]:not(.button) { display: none; }
 }

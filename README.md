@@ -380,7 +380,7 @@ The server also runs a background worker that processes submitted jobs. Use `--n
 
 ### Web App
 
-Open `http://127.0.0.1:8000` to use Textora in the browser: add a YouTube link or a video file, follow the progress, then read, search, copy, and download the text. From a clone, build it once first (needs Node.js 22 or newer):
+Open `http://127.0.0.1:8000`. The first visit shows what Textora does; **Open Textora** takes you to the app at `/app/`, and after that the address opens the app directly. There you add a YouTube link or a video file, follow the progress, then read, search, copy, and download the text. From a clone, build it once first (needs Node.js 22 or newer):
 
 ```bash
 cd web && npm install && npm run build

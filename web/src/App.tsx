@@ -117,11 +117,14 @@ export function App() {
     <>
       <header className="bar">
         <a className="wordmark" href="#/">Textora</a>
-        {session?.requires_key && getKey() && (
-          <button className="quiet" onClick={() => { setKey(null); setSession(null); setJobs(null); setNeedsKey(true); }}>
-            Sign out
-          </button>
-        )}
+        <nav aria-label="Main">
+          <a href="/?about">About Textora</a>
+          {session?.requires_key && getKey() && (
+            <button className="quiet" onClick={() => { setKey(null); setSession(null); setJobs(null); setNeedsKey(true); }}>
+              Sign out
+            </button>
+          )}
+        </nav>
       </header>
       {problem && (
         <div className="notice" role="alert">

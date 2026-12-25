@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "site": "vite --config vite.site.config.ts",
-    "build:site": "tsc --noEmit && vite build --config vite.site.config.ts",
+    "site": "vite --mode public --port 8140",
+    "build:site": "tsc --noEmit && vite build --mode public",
     "check": "tsc --noEmit"
   },
   "dependencies": {

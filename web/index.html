@@ -4,12 +4,176 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1c2224" />
-    <meta name="description" content="Turn a video into text you can read, search and download." />
+    <meta name="description" content="Textora turns video files and YouTube links into text you can read, search and download. Free, open source, and it runs on your own computer." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Textora: read what your videos say" />
+    <meta property="og:description" content="Free, open-source video to text that runs on your own computer." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>Textora</title>
+    <!--app--><script src="/enter.js"></script><!--/app-->
+    <title>Textora: read what your videos say</title>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="bar site-bar">
+      <a class="wordmark" href="#top">Textora</a>
+      <nav aria-label="Main">
+        <a href="#example">Example</a>
+        <a href="#developers">Developers</a>
+        <a href="https://github.com/Pranay-Kumar-02/textora-engine">GitHub</a>
+        <!--app--><a class="button plain" href="/app/">Open Textora</a><!--/app-->
+        <!--public--><a class="button plain" href="#install">Install</a><!--/public-->
+      </nav>
+    </header>
+
+    <main id="content">
+      <div class="story" id="top">
+        <div class="story-stage" aria-hidden="true"><canvas></canvas></div>
+        <section class="beat">
+          <div class="beat-copy">
+            <h1>Read what your videos say</h1>
+            <p class="lede">Textora turns video files and YouTube links into text with the time of every line. It's free, open source, and runs on your own computer.</p>
+            <div class="actions">
+              <!--app--><a class="button" href="/app/">Open Textora</a><!--/app-->
+              <!--public--><a class="button" href="#install">Install Textora</a><!--/public-->
+              <a class="button plain" href="#example">See an example</a>
+            </div>
+          </div>
+        </section>
+        <section class="beat">
+          <div class="beat-copy">
+            <h2>It listens on your computer</h2>
+            <p>Textora takes the sound out of your video and gives it to a speech model that runs on the same machine. The video isn't sent anywhere.</p>
+          </div>
+        </section>
+        <section class="beat">
+          <div class="beat-copy">
+            <h2>It writes down what it hears</h2>
+            <p>Line by line, with the time each one was said. The paper here shows a real transcript, printed as you scroll.</p>
+          </div>
+        </section>
+        <section class="beat">
+          <div class="beat-copy">
+            <h2>Then the text is yours</h2>
+            <p>Read it next to the video, search it, copy it, or save it as text, subtitles or data. YouTube videos with captions skip the listening, so they usually take seconds.</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="band" id="example" aria-labelledby="example-title">
+        <div class="band-head">
+          <h2 id="example-title">A real result</h2>
+          <p>This is what Textora wrote for a 91-second talk read by a computer voice, with its Fast setting. Nothing was corrected: it heard "routers" and wrote "Rooters", twice.</p>
+        </div>
+        <div class="sample">
+          <div class="sample-tools">
+            <div class="find-sample">
+              <label for="find">Find in this text</label>
+              <input id="find" type="search" placeholder="Try packet" autocomplete="off" />
+              <output for="find"></output>
+            </div>
+            <div class="formats" role="group" aria-label="File format">
+              <button type="button" aria-pressed="true" data-format="read">Reading view</button>
+              <button type="button" aria-pressed="false" data-format="txt">TXT</button>
+              <button type="button" aria-pressed="false" data-format="srt">SRT</button>
+              <button type="button" aria-pressed="false" data-format="vtt">VTT</button>
+              <button type="button" aria-pressed="false" data-format="json">JSON</button>
+            </div>
+          </div>
+          <div class="sample-view" tabindex="0" role="region" aria-label="Transcript" data-lenis-prevent></div>
+        </div>
+      </section>
+
+      <section class="band split" aria-labelledby="offline-title">
+        <div class="band-head">
+          <h2 id="offline-title">When it needs the internet</h2>
+          <p>There's no account and no paid service behind it. Once a speech model is on your computer, your own videos work with the network unplugged.</p>
+        </div>
+        <table>
+          <thead><tr><th scope="col">What you do</th><th scope="col">Internet</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Turn your own video files into text</th><td>Not needed</td></tr>
+            <tr><th scope="row">Read, search, play and download</th><td>Not needed</td></tr>
+            <tr><th scope="row">Install Textora</th><td>Once</td></tr>
+            <tr><th scope="row">Get a speech model, about 150 MB for the default</th><td>Once for each model</td></tr>
+            <tr><th scope="row">Read a YouTube video</th><td>Every time</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="band" id="developers" aria-labelledby="developers-title">
+        <div class="band-head">
+          <h2 id="developers-title">Build on it</h2>
+          <p>The app is one way in. The same engine has a command line, a web API and a Python client, and keeps a record of how each file was made.</p>
+        </div>
+        <div class="ways">
+          <div class="way">
+            <h3>Command line</h3>
+            <p>Work through one video or a whole list.</p>
+            <pre><code>textora-engine extract ./lecture.mp4 --output ./texts --export-srt</code></pre>
+          </div>
+          <div class="way">
+            <h3>Web API</h3>
+            <p>Send jobs from any language, with a key for each team.</p>
+            <pre><code>curl -X POST http://127.0.0.1:8000/v1/jobs \
+  -H "X-API-Key: $TEXTORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source_uri": "https://youtu.be/jNQXAC9IVRw"}'</code></pre>
+          </div>
+          <div class="way">
+            <h3>Python</h3>
+            <p>The client needs no extra packages.</p>
+            <pre><code>from textora_engine.sdk import TextoraClient
+
+client = TextoraClient("http://127.0.0.1:8000", api_key="...")
+job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!--app-->
+      <section class="band" aria-labelledby="open-title">
+        <div class="band-head">
+          <h2 id="open-title">Try it with a video</h2>
+          <p>Paste a YouTube link or choose a file from this computer. From now on, this address opens the app directly.</p>
+          <a class="button" href="/app/">Open Textora</a>
+        </div>
+      </section>
+      <!--/app-->
+
+      <!--public-->
+      <section class="band split" id="install" aria-labelledby="install-title">
+        <div class="band-head">
+          <h2 id="install-title">Install it</h2>
+          <p>You need Python 3.10 or newer, Node.js 22 or newer, and Git. Run these in a terminal.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Download the code</h3>
+            <pre><code>git clone https://github.com/Pranay-Kumar-02/textora-engine.git
+cd textora-engine</code></pre>
+          </li>
+          <li>
+            <h3>Build the web app</h3>
+            <pre><code>cd web
+npm install
+npm run build
+cd ..</code></pre>
+          </li>
+          <li>
+            <h3>Install and start Textora</h3>
+            <pre><code>pip install -e ".[server,stt]"
+textora-engine serve --no-auth</code></pre>
+            <p>Then open <strong>http://127.0.0.1:8000</strong> in your browser.</p>
+          </li>
+        </ol>
+      </section>
+      <!--/public-->
+    </main>
+
+    <footer class="foot">
+      <p>Textora is free under the MIT license. <a href="https://github.com/Pranay-Kumar-02/textora-engine">Read the code or report a problem on GitHub</a>.</p>
+      <p>Lighting and wood texture from <a href="https://polyhaven.com">Poly Haven</a>.</p>
+    </footer>
+    <script type="module" src="/site/main.ts"></script>
   </body>
 </html>

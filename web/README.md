@@ -1,6 +1,6 @@
-# Textora web app
+# Textora website
 
-The app that `textora-engine serve` shows in the browser: React and TypeScript, Three.js for the tape machine, GSAP and Lenis for motion.
+The website that `textora-engine serve` shows in the browser: React and TypeScript, Three.js for the tape machine, GSAP and Lenis for motion.
 
 ## Build it
 
@@ -16,16 +16,20 @@ The build goes to `src/textora_engine/web/static`, where the server finds it. Py
 
 ## Work on it
 
-Run the server in one terminal, and the app with live reload in another:
+Run the server in one terminal, and the website with live reload in another:
 
 ```bash
 textora-engine serve --no-auth
 cd web && npm run dev
 ```
 
-## The website
+## Pages
 
-`site/` is the public page that presents Textora. It shares the tape machine, colors, and fonts with the app. `npm run site` shows it with live reload at http://localhost:8140, and `npm run build:site` writes static files to `dist-site/` that any web host can serve. The example in `site/sample/` is real output of `textora-engine`.
+It is one website. `index.html` and `site/` are the front page at `/`, and `app/index.html` and `src/` are the app at `/app/`. They share the tape machine, colors, and fonts. After the first visit, `public/enter.js` sends people from the front page to the app; **About Textora** in the app leads back.
+
+`npm run build:site` writes a public copy of the front page to `dist-site/`, which any web host can serve, also from a subdirectory. It has install steps in place of the app, because the app needs Textora running on a computer. `npm run site` shows it with live reload at http://localhost:8140. The parts that differ are marked in `index.html`.
+
+The example in `site/sample/` is real output of `textora-engine`.
 
 ## Credits
 

@@ -5,5 +5,11 @@ import { App } from "./App";
 import { startMotion } from "./motion";
 import "./styles.css";
 
+try {
+  // From now on the address of the website opens the app (see public/enter.js)
+  localStorage.setItem("textora-used", "1");
+} catch {
+  // Without storage the front page is shown first each time
+}
 startMotion();
 createRoot(document.getElementById("root")!).render(<App />);

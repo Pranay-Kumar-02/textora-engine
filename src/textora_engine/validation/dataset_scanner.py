@@ -13,6 +13,7 @@ from rich.table import Table
 
 from textora_engine.dedup.fingerprint import compute_sha256
 from textora_engine.reporting.console import console
+from textora_engine.storage.library import find_in_library
 
 
 @dataclass
@@ -92,6 +93,9 @@ def validate_dataset(output_dir: Path) -> ValidationReport:
         # Handle relative path resolution against output_dir if needed
         if not file_path.is_absolute():
             file_path = output_dir / file_path
+        in_library = find_in_library(path_str, output_dir)
+        if in_library and in_library.is_file():
+            file_path = in_library
 
         if not file_path.exists():
             report.missing_files.append(f"Missing: {path_str} (Source: {rec.get('source_id')})")

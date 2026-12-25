@@ -132,9 +132,10 @@ class JobRepository:
             jobs.append(Job.from_dict(r))
         return jobs
 
-    def has_other_job_for_source(self, job: Job) -> bool:
+    def is_upload_used_by_another_job(self, upload_id: str, job_id: str) -> bool:
+        """Compares the upload ID, because the folder in the path changes when the library is moved."""
         return self.db.fetchone(
-            "SELECT 1 FROM jobs WHERE source_uri = ? AND id != ?", (job.source_uri, job.id)
+            "SELECT 1 FROM jobs WHERE instr(source_uri, ?) > 0 AND id != ?", (upload_id, job_id)
         ) is not None
 
     def has_running_attempt(self, job_id: str, since: datetime) -> bool:
@@ -296,10 +297,10 @@ class ArtifactRepository:
         rows = self.db.fetchall("SELECT * FROM artifacts WHERE job_id = ?", (job_id,))
         return [Artifact.from_dict(r) for r in rows]
 
-    def is_used_by_another_job(self, storage_path: str, job_id: str) -> bool:
-        return self.db.fetchone(
-            "SELECT 1 FROM artifacts WHERE storage_path = ? AND job_id != ?", (storage_path, job_id)
-        ) is not None
+    def list_by_file_name(self, name: str) -> List[Artifact]:
+        """Artifacts whose path ends with this name, in any folder."""
+        rows = self.db.fetchall("SELECT * FROM artifacts WHERE substr(storage_path, -length(?)) = ?", (name, name))
+        return [Artifact.from_dict(r) for r in rows]
 
     def update_state(self, artifact_id: str, state: ArtifactState) -> bool:
         count = self.db.execute("UPDATE artifacts SET state = ? WHERE id = ?", (state.value, artifact_id))

@@ -75,6 +75,7 @@ from textora_engine.security.auth import (
 )
 from textora_engine.security.ssrf import SecurityError, URLValidator
 from textora_engine.storage.backend import StorageBackend
+from textora_engine.storage.library import UPLOADS_DIR, LibraryFiles
 from textora_engine.storage.uploads import UploadRejectedError, UploadStore
 from textora_engine.storage.writer import sanitize_filename
 
@@ -215,12 +216,13 @@ def create_app(
     idemp_mgr = IdempotencyManager(db)
     version_mgr = DatasetVersionManager(db)
     dataset_dir = Path(getattr(storage, "root_dir", "./output")).resolve()
-    indexer = search_indexer or SearchIndexer(db)
+    library = LibraryFiles(artifact_repo, dataset_dir)
+    indexer = search_indexer or SearchIndexer(db, library_dir=dataset_dir)
     search = SearchService(db, indexer)
     repeats = RepeatFinder(db, indexer)
     ask = ask_service or AskService(search)
     limiter = ResourceLimiter()
-    uploads = UploadStore(dataset_dir / ".platform" / "uploads", limiter.limits.max_file_size_bytes)
+    uploads = UploadStore(dataset_dir / UPLOADS_DIR, limiter.limits.max_file_size_bytes)
 
     # Links to videos are signed for this run of the server, so they stop working when it restarts
     media_link_secret = secrets.token_bytes(32)
@@ -360,10 +362,10 @@ def create_app(
     def describe_job(job: Job) -> Dict[str, Any]:
         """Return the job for a client, naming an upload by its ID instead of its path on the server."""
         data = job.to_dict()
-        upload_id = uploads.id_of(job.source_uri)
-        if upload_id:
-            data["source_uri"] = data["source_id"] = upload_id
-        data["has_media"] = upload_id is not None and Path(job.source_uri).is_file()
+        video = uploads.locate(job.source_uri)
+        if video:
+            data["source_uri"] = data["source_id"] = video.parent.name
+        data["has_media"] = video is not None and video.is_file()
         return data
 
     @app.get("/v1/session", tags=["System"])
@@ -549,7 +551,7 @@ def create_app(
         job = job_repo.get_job(job_id)
         if not job or not describe_job(job)["has_media"]:
             raise HTTPException(status_code=404, detail="The video is no longer on the server")
-        path = Path(job.source_uri)
+        path = uploads.locate(job.source_uri)
         return FileResponse(
             path,
             media_type=VIDEO_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
@@ -569,8 +571,8 @@ def create_app(
         artifact = next((a for a in artifact_repo.list_by_job(job_id) if a.id == artifact_id), None)
         if not artifact or artifact.artifact_type not in ARTIFACT_DOWNLOADS:
             raise HTTPException(status_code=404, detail=f"Artifact {artifact_id} not found")
-        path = Path(artifact.storage_path).resolve()
-        if not path.is_relative_to(dataset_dir) or not path.is_file():
+        path = library.find(artifact)
+        if not path or not path.is_file():
             raise HTTPException(status_code=404, detail="The file is no longer on the server")
         ending, media_type = ARTIFACT_DOWNLOADS[artifact.artifact_type]
         name = sanitize_filename(job.metadata.get("title") or path.name.split(".")[0])

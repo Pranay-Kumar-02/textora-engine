@@ -31,6 +31,7 @@ from textora_engine.jobs.retry import RetryPolicy, classify_error
 from textora_engine.exceptions import ProcessingCancelled
 from textora_engine.models import ProcessStatus, SourceItem, SourceType, TranscriptSourcePreference
 from textora_engine.pipeline import TextoraPipeline
+from textora_engine.storage.library import UPLOADS_DIR, find_upload
 
 logger = logging.getLogger("textora_engine.jobs.worker")
 
@@ -161,7 +162,9 @@ class JobWorker:
 
     def _execute_job(self, job: Job, attempt: JobAttempt) -> None:
         # 1. Discover inputs
-        discovered = discover_inputs([job.source_uri])
+        upload = find_upload(job.source_uri, self.output_dir / UPLOADS_DIR)
+        source_uri = str(upload) if upload and upload.is_file() else job.source_uri
+        discovered = discover_inputs([source_uri])
         if not discovered:
             self._handle_failure(job, attempt, ValueError(f"Could not discover media from {job.source_uri}"))
             return

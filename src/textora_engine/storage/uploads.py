@@ -13,9 +13,9 @@ import uuid
 from fastapi.concurrency import run_in_threadpool
 
 from textora_engine.discovery.detector import SUPPORTED_VIDEO_EXTENSIONS
+from textora_engine.storage.library import UPLOAD_ID_REGEX, find_upload
 from textora_engine.storage.writer import sanitize_filename
 
-UPLOAD_ID_REGEX = re.compile(r"^upl_[0-9a-f]{32}$")
 CONTROL_CHARACTERS_REGEX = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -77,13 +77,13 @@ class UploadStore:
 
     def delete(self, path: str) -> None:
         """Delete a stored video and its directory. Paths that are not an upload are ignored."""
-        if self.id_of(path) and Path(path).parent.is_dir():
-            shutil.rmtree(Path(path).parent)
+        video = self.locate(path)
+        if video and video.parent.is_dir():
+            shutil.rmtree(video.parent)
 
-    def id_of(self, path: str) -> Optional[str]:
-        """Return the upload ID of a stored video, or None if the path is not an upload."""
-        try:
-            parts = Path(path).relative_to(self.root).parts
-        except ValueError:
-            return None
-        return parts[1] if len(parts) == 3 else None
+    def locate(self, path: str) -> Optional[Path]:
+        """
+        Return where a stored video belongs in this store, or None if the path is not an upload.
+        Also takes a path from before the library was moved. The video itself can be missing.
+        """
+        return find_upload(path, self.root)

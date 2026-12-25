@@ -6,6 +6,7 @@ import { scrollTo } from "./motion";
 import { Ask } from "./views/Ask";
 import { Intake } from "./views/Intake";
 import { KeyGate } from "./views/KeyGate";
+import { LearningPath } from "./views/LearningPath";
 import { Library } from "./views/Library";
 import { Progress } from "./views/Progress";
 import { Search } from "./views/Search";
@@ -16,6 +17,7 @@ interface Route {
   /** The moment to open the video at, in seconds. */
   at: number | null;
   search: string | null;
+  path: boolean;
   /** A question, about all videos or about one. */
   ask: { jobId: string | null; question: string } | null;
 }
@@ -27,6 +29,7 @@ function readRoute(): Route {
   return {
     jobId,
     at: at ? Number(at) : null,
+    path: location.hash === "#/path",
     search: search ? decode(search[1]) : null,
     ask: ask ? { jobId: ask[1] ?? null, question: decode(ask[2]) } : null,
   };
@@ -127,8 +130,8 @@ export function App() {
   }, [jobId, jobs, job, fail]);
 
   useEffect(() => {
-    document.title = job ? `${titleOf(job)} | Textora` : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
-  }, [job, route.search, route.ask]);
+    document.title = job ? `${titleOf(job)} | Textora` : route.path ? "Learning path | Textora" : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
+  }, [job, route.search, route.ask, route.path]);
 
   const added = (next: Job) => {
     setJobs((all) => [next, ...(all ?? []).filter((j) => j.id !== next.id)]);
@@ -170,6 +173,8 @@ export function App() {
       <main>
         {route.ask && session ? (
           <Ask key={`${route.ask.jobId} ${route.ask.question}`} jobId={route.ask.jobId} initial={route.ask.question} onError={fail} />
+        ) : route.path && session ? (
+          <LearningPath finished={jobs?.filter((j) => j.state === "COMPLETED").length ?? 0} onError={fail} />
         ) : route.search !== null && session ? (
           <Search initial={route.search} onError={fail} />
         ) : reading && job ? (

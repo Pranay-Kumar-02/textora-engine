@@ -94,6 +94,29 @@ export interface Repeats {
   videos: Job[];
 }
 
+/** Why a video comes after another one. */
+export interface PathReason {
+  /** The video to watch first. */
+  job_id: string;
+  said_in: string;
+  start: number;
+  text: string;
+}
+
+export interface VideoPath {
+  by: "numbers" | "speech";
+  name: string;
+  videos: { job_id: string; number: string | null; reasons: PathReason[] }[];
+}
+
+export interface LearningPath {
+  paths: VideoPath[];
+  unplaced: string[];
+  /** Finished videos whose text is not read yet. */
+  waiting: number;
+  videos: Job[];
+}
+
 export interface AskStatus extends Omit<SearchStatus, "model"> {
   model: ModelState;
   search_model: ModelState;
@@ -177,6 +200,7 @@ export const api = {
   searchMeaning: async (query: string, signal?: AbortSignal) =>
     (await get<{ moments: (Moment & { job: Job })[] }>(`/v1/search?${new URLSearchParams({ q: query, mode: "meaning" })}`, signal)).moments,
   repeats: (jobId: string) => get<Repeats>(`/v1/jobs/${jobId}/repeats`),
+  learningPath: () => get<LearningPath>("/v1/learning-path"),
   searchStatus: () => get<SearchStatus>("/v1/search/status"),
   downloadSearchModel: () => request("/v1/search/model", { method: "POST" }),
 

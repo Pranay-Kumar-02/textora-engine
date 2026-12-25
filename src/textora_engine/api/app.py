@@ -64,7 +64,7 @@ from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
 from textora_engine.ask import AnswerModelState, AskService
-from textora_engine.search import RepeatFinder, SearchIndexer, SearchModelState, SearchService
+from textora_engine.search import LearningPathFinder, RepeatFinder, SearchIndexer, SearchModelState, SearchService
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.security.auth import (
     Actor,
@@ -220,6 +220,7 @@ def create_app(
     indexer = search_indexer or SearchIndexer(db, library_dir=dataset_dir)
     search = SearchService(db, indexer)
     repeats = RepeatFinder(db, indexer)
+    learning_path = LearningPathFinder(db)
     ask = ask_service or AskService(search)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / UPLOADS_DIR, limiter.limits.max_file_size_bytes)
@@ -647,6 +648,22 @@ def create_app(
             "can_download": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
             "videos": [describe_job(get_own_job(other, actor)) for other in others],
         }
+
+    @app.get("/v1/learning-path", tags=["Search"])
+    def get_learning_path(actor: Actor = Depends(require("read:jobs"))):
+        """
+        Put your videos in the order to watch them. A path is ordered "by" the "numbers" in the titles of a series,
+        or by the "speech" that refers to an earlier or later video. The reasons of a video name the videos to
+        watch before it, with the words and the moment that say so. Videos without such a sign are "unplaced",
+        and "waiting" counts the videos whose text is not read yet.
+        """
+        if not indexer.running:
+            indexer.index_words()
+        found = learning_path.find(actor.org_id)
+        listed = [s["job_id"] for p in found["paths"] for s in p["videos"]] + found["unplaced"]
+        # A video can be deleted while this is worked out
+        jobs = {job.id: describe_job(job) for job in map(job_repo.get_job, listed) if job}
+        return {**found, "videos": list(jobs.values())}
 
     # 6. Questions. Not async, because the answer is written by a model on this computer
     @app.post("/v1/ask", tags=["Ask"])

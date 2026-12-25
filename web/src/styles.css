@@ -105,6 +105,7 @@ label { font-size: 0.9375rem; color: var(--soft); }
 /* List of videos */
 .library { padding: 1.5rem var(--edge) 6rem; }
 .library-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; }
+.library-top > .button { margin-right: auto; }
 .library-top form { flex: 0 1 28rem; }
 .library ul { margin-top: 1rem; border-top: 1px solid var(--line); }
 .library li { border-bottom: 1px solid var(--raised); }
@@ -192,6 +193,27 @@ a.at:hover, button.at:hover { color: var(--lamp); }
 .sources .at { padding: 0.5rem 0; }
 .offer progress { width: 100%; margin-top: 1rem; accent-color: var(--lamp); }
 .offer { max-width: 42rem; margin-top: 0.5rem; color: var(--soft); }
+
+/* The order to watch videos in. The line joins the numbers */
+.path { margin-top: 1.5rem; }
+.step { position: relative; padding: 0 0 1.75rem 4rem; }
+.step::before { content: ""; position: absolute; left: 1.1875rem; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.step:first-child::before { top: 1.25rem; }
+.step:last-child::before { bottom: auto; height: 1.25rem; }
+.step:last-child:has(.gap)::before { height: 4.5rem; }
+.step h3 { margin: 0; padding-top: 0.375rem; font-size: 1.1875rem; font-weight: 600; font-stretch: 106%; overflow-wrap: anywhere; }
+.step h3 a { text-decoration: none; }
+.step h3 a:hover { text-decoration: underline; text-underline-offset: 0.25em; }
+.place { position: absolute; left: 0; display: grid; place-items: center; min-width: 2.5rem; height: 2.5rem; margin-top: -0.375rem; padding: 0 0.5rem; border: 1px solid var(--lamp); border-radius: 1.25rem; background: var(--base); color: var(--lamp); font-size: 1rem; font-variant-numeric: tabular-nums; }
+.step .moments { margin-top: 0.25rem; }
+.step summary { padding: 0.5rem 0; color: var(--soft); cursor: pointer; }
+.step summary:hover { color: var(--text); }
+.gap { padding: 0.25rem 0 1.5rem; }
+.search > .soft, .search > .empty { margin-top: 1.5rem; max-width: 42rem; }
+.search > header + section, .search > .soft + section { margin-top: 3rem; }
+.unplaced { margin-top: 0.75rem; }
+.unplaced a { display: inline-block; padding: 0.5rem 0; text-decoration: none; overflow-wrap: anywhere; }
+.unplaced a:hover { text-decoration: underline; text-underline-offset: 0.25em; }
 
 mark { border-radius: 2px; background: #5b5132; color: var(--text); }
 mark.current { background: var(--lamp); color: var(--ink); }

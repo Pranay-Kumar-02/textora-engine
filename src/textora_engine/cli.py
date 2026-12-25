@@ -565,6 +565,39 @@ def search_cmd(
         typer.echo("Nothing found")
 
 
+@app.command(name="learning-path", help="Show in which order to watch the videos processed by the server, and why.")
+def learning_path_cmd(
+    org_id: str = typer.Option("default_org", "--org", help="Organization whose videos to order."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    from textora_engine.db import JobRepository
+    from textora_engine.search import LearningPathFinder, SearchIndexer
+
+    db = _open_platform_db(output_dir, db_path)
+    SearchIndexer(db, library_dir=output_dir).index_words()
+    found, jobs = LearningPathFinder(db).find(org_id), JobRepository(db)
+
+    def title(job_id: str) -> str:
+        job = jobs.get_job(job_id)
+        return (job.metadata.get("title") or job.source_uri) if job else job_id
+
+    for path in found["paths"]:
+        typer.echo(path["name"] or ("Numbered videos" if path["by"] == "numbers" else "Videos that follow each other"))
+        for place, video in enumerate(path["videos"], start=1):
+            typer.echo(f"  {video['number'] or place}. {title(video['job_id'])}")
+            for reason in video["reasons"]:
+                minutes, seconds = divmod(int(reason["start"]), 60)
+                typer.echo(f"       after {title(reason['job_id'])}: \"{reason['text']}\" ({minutes}:{seconds:02d})")
+        typer.echo("")
+    if found["unplaced"]:
+        typer.echo("No order found for:" if found["paths"] else "No order found. These videos do not say what comes first:")
+        for job_id in found["unplaced"]:
+            typer.echo(f"  {title(job_id)}")
+    elif not found["paths"]:
+        typer.echo("There are no finished videos yet")
+
+
 keys_app = typer.Typer(help="Create, list, and revoke API keys for the REST API.", no_args_is_help=True)
 app.add_typer(keys_app, name="keys")
 

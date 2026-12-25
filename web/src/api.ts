@@ -13,6 +13,8 @@ export interface Job {
   error_code: string | null;
   error_message: string | null;
   has_media: boolean;
+  /** When the video was made: "2024-05-31", "2024-05" or "2024", and what says so. */
+  made: { date: string | null; from: "you" | "title" | "youtube" | "file" | null };
   metadata: { title?: string; language?: string; stt_model?: string };
 }
 
@@ -136,6 +138,26 @@ type AskEvent =
   | ({ type: "sentence" } & AnswerSentence)
   | { type: "done"; found: boolean; reason: "not_found" | "model" | null };
 
+export interface TimedMoment {
+  job_id: string;
+  date: string | null;
+  start: number;
+  text: string;
+}
+
+/** Two moments that seem to go against each other, by their place in the list. */
+export interface Change {
+  before: number;
+  after: number;
+}
+
+type ThenVsNowEvent =
+  | { type: "moments"; moments: TimedMoment[]; videos: Job[] }
+  | { type: "waiting" }
+  | { type: "comparing"; done: number; total: number }
+  | ({ type: "change" } & Change)
+  | { type: "done"; compared: number; reason: "not_found" | "dates" | "model" | null };
+
 export interface Settings {
   language: string;
   stt_model: string;
@@ -177,6 +199,26 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   return response;
 }
 
+/** Send JSON, and read the reply as one JSON object per line while it arrives. */
+async function* stream<T>(path: string, body: object, signal: AbortSignal): AsyncGenerator<T> {
+  const response = await request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, stream: true }),
+    signal,
+  });
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) if (line) yield JSON.parse(line) as T;
+  }
+}
+
 const get = <T,>(path: string, signal?: AbortSignal) => request(path, { signal }).then((r) => r.json() as Promise<T>);
 
 export const api = {
@@ -186,6 +228,8 @@ export const api = {
   artifacts: (id: string, signal?: AbortSignal) => get<Artifact[]>(`/v1/jobs/${encodeURIComponent(id)}/artifacts`, signal),
   cancel: (id: string) => request(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
 
+  setDate: (id: string, date: string | null) =>
+    request(`/v1/jobs/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ date }) }),
   remove: (id: string) => request(`/v1/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
   mediaLink: async (id: string): Promise<string> => {
     const response = await request(`/v1/jobs/${encodeURIComponent(id)}/media-link`, { method: "POST" });
@@ -207,24 +251,10 @@ export const api = {
   askStatus: () => get<AskStatus>("/v1/ask/status"),
   downloadAnswerModel: () => request("/v1/ask/model", { method: "POST" }),
   /** The answer arrives sentence by sentence, one JSON object per line. */
-  ask: async function* (question: string, jobId: string | null, signal: AbortSignal): AsyncGenerator<AskEvent> {
-    const response = await request("/v1/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, job_id: jobId, stream: true }),
-      signal,
-    });
-    const reader = response.body!.getReader();
-    const decoder = new TextDecoder();
-    let rest = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
-      rest = lines.pop()!;
-      for (const line of lines) if (line) yield JSON.parse(line) as AskEvent;
-    }
-  },
+  ask: (question: string, jobId: string | null, signal: AbortSignal) =>
+    stream<AskEvent>("/v1/ask", { question, job_id: jobId }, signal),
+  /** What was said comes first, then each change that is found. */
+  thenVsNow: (topic: string, signal: AbortSignal) => stream<ThenVsNowEvent>("/v1/then-vs-now", { topic }, signal),
 
   submit: async (source: string, settings: Settings, title?: string): Promise<Job> => {
     const response = await request("/v1/jobs", {

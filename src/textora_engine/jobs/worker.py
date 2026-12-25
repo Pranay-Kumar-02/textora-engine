@@ -15,6 +15,7 @@ import uuid
 from textora_engine.config import TextoraConfig
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.db.repositories import ArtifactRepository, JobRepository
+from textora_engine.discovery.dates import fetch_youtube_date, recorded_date
 from textora_engine.discovery.detector import discover_inputs
 from textora_engine.discovery.youtube import fetch_youtube_title
 from textora_engine.domain.entities import (
@@ -199,6 +200,7 @@ class JobWorker:
         self.job_repo.update_attempt_heartbeat(attempt.id, stage=JobState.TRANSCRIBING)
 
         self._set_title(job, source_item)
+        self._set_date(job, source_item)
         result = pipeline.process_single_source(source_item)
 
         if result.status == ProcessStatus.SUCCESS and result.output_path:
@@ -321,9 +323,22 @@ class JobWorker:
             title = fetch_youtube_title(source.source_id)
             if title:
                 job.metadata["title"] = title
-                self.job_repo.update_job_metadata(job.id, job.metadata)
+                self.job_repo.set_job_detail(job.id, "title", title)
         if title:
             source.title = title
+
+    def _set_date(self, job: Job, source: SourceItem) -> None:
+        """Note when the video was made, where YouTube or the file says so."""
+        name = "published" if source.source_type == SourceType.YOUTUBE else "recorded"
+        if job.metadata.get(name):
+            return
+        if name == "published":
+            day = fetch_youtube_date(source.source_id)
+        else:
+            day = recorded_date(source.file_path) if source.file_path else None
+        if day:
+            job.metadata[name] = day
+            self.job_repo.set_job_detail(job.id, name, day)
 
     def _handle_failure(
         self,

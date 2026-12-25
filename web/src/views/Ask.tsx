@@ -83,10 +83,10 @@ function AnswerView({ answer, single, onAgain }: { answer: Answer; single: boole
   );
 }
 
-function Offer({ status, onDownload }: { status: AskStatus; onDownload: () => void }) {
+export function Offer({ status, purpose, onDownload }: { status: AskStatus; purpose: string; onDownload: () => void }) {
   const states = [status.model, status.search_model];
   if (states.includes("unsupported")) {
-    return <p className="empty">To answer questions, the server needs: <code>pip install "textora-engine[stt]"</code></p>;
+    return <p className="empty">The server needs: <code>pip install "textora-engine[stt]"</code></p>;
   }
   if (states.includes("downloading")) {
     const percent = Math.floor(status.downloaded * 100);
@@ -102,7 +102,7 @@ function Offer({ status, onDownload }: { status: AskStatus; onDownload: () => vo
       <p>
         {states.includes("failed")
           ? "The answer model couldn't be downloaded. Check the internet connection, then try again."
-          : "Answers are written on this computer by a free model. It needs one download of about 1.7 GB, then works without internet. It uses about 2 GB of memory, and up to 4 GB for a moment while it starts."}
+          : `${purpose} on this computer by a free model. It needs one download of about 1.7 GB, then works without internet. It uses about 2 GB of memory, and up to 4 GB for a moment while it starts.`}
       </p>
       {status.can_download && <button className="button plain" onClick={onDownload}>{states.includes("failed") ? "Try again" : "Download"}</button>}
     </div>
@@ -187,7 +187,7 @@ export function Ask({ jobId, initial, onError }: Props) {
         {video && <p className="soft">{titleOf(video)}</p>}
       </header>
 
-      {status && !ready && <Offer status={status} onDownload={() => void api.downloadAnswerModel().then(refresh, onError)} />}
+      {status && !ready && <Offer status={status} purpose="Answers are written" onDownload={() => void api.downloadAnswerModel().then(refresh, onError)} />}
       {ready && status.finished_videos === 0 && <p className="empty">There is nothing to ask about yet. <a href="#/">Add a video</a> first.</p>}
       {ready && status.finished_videos > 0 && (
         <form onSubmit={(e) => { e.preventDefault(); if (question && !busy) void ask(question); }}>

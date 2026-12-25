@@ -319,7 +319,7 @@ Example Output:
 
 ## CLI Reference
 
-Textora Engine exposes 14 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
+Textora Engine exposes 15 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
 
 ```bash
 textora-engine [COMMAND] [OPTIONS]
@@ -340,6 +340,7 @@ textora-engine [COMMAND] [OPTIONS]
 | `search` | Find where something was said in all videos processed by the server. | `--meaning`, `--limit`, `-o` | `textora-engine search "next hop" -o ./output` |
 | `ask` | Answer a question from what was said in the videos, with the moments. | `-o` | `textora-engine ask "why is the next hop important?" -o ./output` |
 | `learning-path` | Show in which order to watch the videos, and why. | `-o` | `textora-engine learning-path -o ./output` |
+| `then-vs-now` | Show what was said about a topic over time, and what seems to have changed. | `-o` | `textora-engine then-vs-now remote work -o ./output` |
 | `serve` | Launch the Textora Engine HTTP REST API server. | `--host`, `--port`, `--output`, `--db-path` | `textora-engine serve --port 8000` |
 
 ### Key CLI Examples
@@ -424,6 +425,15 @@ Each reason is a quote that opens at its moment. Videos without such a sign are 
 
 The answer is written on your own computer by a free model ([Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), Apache 2.0 license). Download it once, about 1.7 GB, from the Ask page or with `textora-engine models download search answers`. It needs the speech add-on, `pip install -e ".[server,stt]"`. It uses about 2 GB of memory, and up to 4 GB for a moment while it starts. The memory is freed after ten minutes without a question. It is a small model and can still get a detail wrong, so check the moments before you rely on an answer. Questions in Hindi, Telugu and other Indian languages are understood, but the answer comes in the language of the video, because the model does not write those languages well.
 
+### Then vs Now
+
+**Then vs now** shows what your videos say about a topic, oldest first, and marks where a later video seems to go against an earlier one. Both moments are shown next to each other, and each opens in its video.
+
+- The date of a video is the one you set, a date in its title, the day it was published on YouTube, or the day stored in the video file. A video without a date is still shown, but not compared until you add one.
+- It uses the same two free models as Ask and works offline. The model only sorts pairs of sentences and never writes text. Without it you still see what was said over time.
+- It is a hint, not a verdict. In a test on sentences that were not used to build it, it found 8 of 12 changes and marked none of 12 pairs without a change. In 160 pairs from two mathematics courses, where nothing changed, it still marked 7. It compares up to 24 pairs for each topic.
+- Textora doesn't recognize voices. Two people who disagree look the same as one person who changed their mind.
+
 ### Use Without Internet
 
 Textora is free and needs no paid service or outside account. Video files are processed on your own computer. Internet is needed only to install Textora, to read YouTube videos, and to download each model once. Do that ahead of time with:
@@ -478,6 +488,7 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
   - Body parameters: `source_uri`, `project_id`, `language`, `transcript_source`, `stt_model`, `multimodal`, `frame_interval_seconds`, `priority`.
 - `GET /v1/jobs/{job_id}`: Retrieve job status, stage, `progress` (0 to 1, or null when it is not known), attempt counts, and metadata.
 - `POST /v1/jobs/{job_id}/cancel`: Cancel a queued or running job. Speech recognition stops at the next segment.
+- `PATCH /v1/jobs/{job_id}`: Say when the video was made, for example `{"date": "2024-05-31"}`, `"2024-05"` or `"2024"`. `null` takes it back.
 - `DELETE /v1/jobs/{job_id}`: Permanently delete a finished job, its files, and its uploaded video. Files that another job also uses are kept.
 - `POST /v1/jobs/{job_id}/media-link`: Get a temporary link that plays the uploaded video.
 - `GET /v1/jobs/{job_id}/artifacts`: List verified artifacts registered to this job.
@@ -493,6 +504,7 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 
 #### Ask
 - `POST /v1/ask`: Answer a question from the videos, for example `{"question": "Why is the next hop important?"}`. Add `job_id` to use one video, or `"stream": true` to get the answer sentence by sentence as JSON lines.
+- `POST /v1/then-vs-now`: What was said about a topic, oldest first, and which moments seem to go against earlier ones, for example `{"topic": "remote work"}`. Add `"stream": true` to get each step as a JSON line.
 - `GET /v1/ask/status`: Whether the models for answers are ready, and how far their download is.
 - `POST /v1/ask/model`: Download those models in the background.
 
@@ -589,6 +601,12 @@ try:
     # 7. Ask a question. Each sentence of the answer has its video and its second
     for sentence in client.ask("Why is the next hop important?")["sentences"]:
         print(sentence["text"], sentence["job"]["id"], sentence["start"])
+
+    # 8. See what seems to have changed over time
+    found = client.then_vs_now("remote work")
+    for change in found["changes"]:
+        before, after = found["moments"][change["before"]], found["moments"][change["after"]]
+        print(before["date"], before["text"], "->", after["date"], after["text"])
 
 except TextoraAPIError as e:
     print(f"API Error [{e.status_code}] ({e.error_code}): {e.message}")
@@ -761,7 +779,7 @@ python tests/test_e2e_real_world.py
 ```text
 src/textora_engine/
 ├── api/                      # FastAPI REST application, endpoints, and error schemas
-├── ask/                      # Answers to questions, written by a local model from what was said
+├── ask/                      # Answers and changes over time, found by a local model in what was said
 ├── cli.py                    # Typer & Rich CLI subcommands
 ├── config.py                 # TextoraConfig, profile definitions, and TOML parser
 ├── dataset/                  # Immutable dataset versioning and non-destructive repair

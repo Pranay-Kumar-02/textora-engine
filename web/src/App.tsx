@@ -10,6 +10,7 @@ import { LearningPath } from "./views/LearningPath";
 import { Library } from "./views/Library";
 import { Progress } from "./views/Progress";
 import { Search } from "./views/Search";
+import { ThenVsNow } from "./views/ThenVsNow";
 import { TranscriptView } from "./views/TranscriptView";
 
 interface Route {
@@ -18,6 +19,8 @@ interface Route {
   at: number | null;
   search: string | null;
   path: boolean;
+  /** The topic to compare over time. */
+  then: string | null;
   /** A question, about all videos or about one. */
   ask: { jobId: string | null; question: string } | null;
 }
@@ -25,11 +28,13 @@ interface Route {
 function readRoute(): Route {
   const [, jobId = null, at] = /^#\/v\/([\w-]+)(?:\/(\d+(?:\.\d+)?))?$/.exec(location.hash) ?? [];
   const search = /^#\/search(?:\/(.*))?$/.exec(location.hash);
+  const then = /^#\/then-vs-now(?:\/(.*))?$/.exec(location.hash);
   const ask = /^#\/ask(?:\/in\/([\w-]+))?(?:\/(.*))?$/.exec(location.hash);
   return {
     jobId,
     at: at ? Number(at) : null,
     path: location.hash === "#/path",
+    then: then ? decode(then[1]) : null,
     search: search ? decode(search[1]) : null,
     ask: ask ? { jobId: ask[1] ?? null, question: decode(ask[2]) } : null,
   };
@@ -130,8 +135,8 @@ export function App() {
   }, [jobId, jobs, job, fail]);
 
   useEffect(() => {
-    document.title = job ? `${titleOf(job)} | Textora` : route.path ? "Learning path | Textora" : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
-  }, [job, route.search, route.ask, route.path]);
+    document.title = job ? `${titleOf(job)} | Textora` : route.path ? "Learning path | Textora" : route.then !== null ? "Then vs now | Textora" : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
+  }, [job, route.search, route.ask, route.path, route.then]);
 
   const added = (next: Job) => {
     setJobs((all) => [next, ...(all ?? []).filter((j) => j.id !== next.id)]);
@@ -175,6 +180,8 @@ export function App() {
           <Ask key={`${route.ask.jobId} ${route.ask.question}`} jobId={route.ask.jobId} initial={route.ask.question} onError={fail} />
         ) : route.path && session ? (
           <LearningPath finished={jobs?.filter((j) => j.state === "COMPLETED").length ?? 0} onError={fail} />
+        ) : route.then !== null && session ? (
+          <ThenVsNow key={route.then} initial={route.then} canEdit={session.can_submit} onError={fail} />
         ) : route.search !== null && session ? (
           <Search initial={route.search} onError={fail} />
         ) : reading && job ? (

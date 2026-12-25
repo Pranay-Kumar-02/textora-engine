@@ -5,7 +5,7 @@ extract, preview, stats, validate, health, report, retry, doctor.
 """
 
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import typer
 from rich.table import Table
 
@@ -692,6 +692,50 @@ def ask_cmd(
         elif event["type"] == "done" and event["reason"] == "model":
             typer.echo("The answer model could not be opened. It can need up to 4 GB of memory to start.", err=True)
             raise typer.Exit(code=1)
+
+
+@app.command(name="then-vs-now", help="Show what was said about a topic over time, and what seems to have changed.")
+def then_vs_now_cmd(
+    topic: List[str] = typer.Argument(..., help="The topic, in any language."),
+    org_id: str = typer.Option("default_org", "--org", help="Organization whose videos to use."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    from textora_engine.ask import AskService, ChangeFinder
+    from textora_engine.db import JobRepository
+    from textora_engine.search import SearchIndexer, SearchModelState, SearchService
+
+    db = _open_platform_db(output_dir, db_path)
+    indexer = SearchIndexer(db, library_dir=output_dir)
+    if indexer.model_state != SearchModelState.READY:
+        typer.echo("This needs two models. Run once: textora-engine models download search answers", err=True)
+        raise typer.Exit(code=1)
+    indexer.update()
+    jobs, moments = JobRepository(db), []
+
+    def show(moment: Dict[str, Any], indent: str = "") -> None:
+        job, seconds = jobs.get_job(moment["job_id"]), int(moment["start"])
+        title = (job.metadata.get("title") or job.source_uri) if job else moment["job_id"]
+        typer.echo(f"{indent}{moment['date'] or 'No date'}  {title}, {seconds // 60}:{seconds % 60:02d}")
+        typer.echo(f"{indent}  {moment['text']}")
+
+    for event in ChangeFinder(db, indexer, AskService(SearchService(db, indexer))).find(org_id, " ".join(topic)):
+        if event["type"] == "moments":
+            moments = event["moments"]
+            for moment in moments:
+                show(moment)
+        elif event["type"] == "change":
+            typer.echo("\nPossible change:")
+            show(moments[event["before"]], "  ")
+            show(moments[event["after"]], "  ")
+        elif event["type"] == "done":
+            typer.echo("\n" * bool(moments) + {
+                None: f"Compared {event['compared']} pair{'s' * (event['compared'] != 1)} of sentences. A small model did this, so check the moments.",
+                "not_found": "Nothing about this in your videos.",
+                "dates": "Nothing to compare: this needs two videos with different dates.",
+                "model": "Not compared, because the answer model could not be opened. It needs up to 4 GB of free memory. "
+                         "If it is not on this computer yet, run once: textora-engine models download answers",
+            }[event["reason"]])
 
 
 models_app = typer.Typer(help="Download speech, search and answer models, so that they work without internet.", no_args_is_help=True)

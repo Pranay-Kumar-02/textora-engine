@@ -66,6 +66,24 @@ export function when(iso: string): string {
   return new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** "2024-05-31", "2024-05" or "2024" in words. */
+export function day(date: string): string {
+  const [year, month, dayOfMonth] = date.split("-").map(Number);
+  return new Date(year!, (month ?? 1) - 1, dayOfMonth ?? 1).toLocaleDateString("en", {
+    year: "numeric", ...(month && { month: "short" }), ...(dayOfMonth && { day: "numeric" }),
+  });
+}
+
+export function dateSource(job: Job): string {
+  switch (job.made.from) {
+    case "you": return "set by you";
+    case "title": return "from its title";
+    case "youtube": return "published on YouTube";
+    case "file": return "from the video file";
+    default: return "";
+  }
+}
+
 const languages = new Intl.DisplayNames(["en"], { type: "language" });
 export function languageName(code: string): string | null {
   if (!code || code === "unknown") return null;

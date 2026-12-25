@@ -89,6 +89,10 @@ class JobsResource(_BaseResource):
     def cancel(self, job_id: str) -> Dict[str, Any]:
         return self.client._request("POST", f"/v1/jobs/{job_id}/cancel")
 
+    def set_date(self, job_id: str, date: Optional[str]) -> Dict[str, Any]:
+        """Say when a video was made: "2024-05-31", "2024-05" or "2024". None takes your date back."""
+        return self.client._request("PATCH", f"/v1/jobs/{job_id}", payload={"date": date})
+
     def list_artifacts(self, job_id: str) -> List[Dict[str, Any]]:
         return self.client._request("GET", f"/v1/jobs/{job_id}/artifacts")
 
@@ -149,6 +153,10 @@ class TextoraClient:
     def learning_path(self) -> Dict[str, Any]:
         """Return your videos in the order to watch them, with the reasons, and those for which no order was found."""
         return self._request("GET", "/v1/learning-path")
+
+    def then_vs_now(self, topic: str, timeout: float = 300.0) -> Dict[str, Any]:
+        """Return what was said about a topic over time, oldest first, and which moments seem to go against earlier ones."""
+        return self._request("POST", "/v1/then-vs-now", payload={"topic": topic}, timeout=timeout)
 
     def health(self) -> Dict[str, Any]:
         return self._request("GET", "/v1/health")

@@ -151,26 +151,17 @@ job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
       <section class="band split" id="install" aria-labelledby="install-title">
         <div class="band-head">
           <h2 id="install-title">Install it</h2>
-          <p>You need Python 3.10 or newer, Node.js 22 or newer, and Git. Run these in a terminal.</p>
+          <p>You need Python 3.10 or newer. Run these in a terminal.</p>
         </div>
         <ol class="steps">
           <li>
-            <h3>Download the code</h3>
-            <pre><code>git clone https://github.com/Pranay-Kumar-02/textora-engine.git
-cd textora-engine</code></pre>
+            <h3>Install Textora</h3>
+            <pre><code>python -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.1.0/textora_engine-0.1.0-py3-none-any.whl"</code></pre>
           </li>
           <li>
-            <h3>Build the web app</h3>
-            <pre><code>cd web
-npm install
-npm run build
-cd ..</code></pre>
-          </li>
-          <li>
-            <h3>Install and start Textora</h3>
-            <pre><code>pip install -e ".[server,stt]"
-textora-engine serve --no-auth</code></pre>
-            <p>Then open <strong>http://127.0.0.1:8000</strong> in your browser.</p>
+            <h3>Start it</h3>
+            <pre><code>python -m textora_engine app</code></pre>
+            <p>Your browser opens with Textora.</p>
           </li>
         </ol>
       </section>

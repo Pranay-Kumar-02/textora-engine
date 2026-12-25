@@ -1,0 +1,72 @@
+name: Package
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Web app and package
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Check types and build the web app
+      working-directory: web
+      run: |
+        npm ci
+        npm run build
+        npm run build:site
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Build the package
+      run: |
+        pip install build twine
+        python -m build
+        twine check --strict dist/*
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+  install:
+    name: Clean install on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+    # Only the check, so that the installed package is used and not the source code
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: scripts
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist
+
+    - name: Install and use it like a new user
+      shell: bash
+      run: |
+        pip install "$(ls dist/*.whl)[app]"
+        python scripts/check_install.py

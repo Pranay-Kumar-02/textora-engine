@@ -3,20 +3,24 @@ REST API application factory for Textora Engine platform.
 Standardizes /v1 endpoints, request IDs, authentication, and error handling.
 """
 
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import json
 import logging
 from pathlib import Path
 import secrets
+import threading
 import time
 from importlib.util import find_spec
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Literal, Optional
 from urllib.parse import urlsplit
 import uuid
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -59,6 +63,7 @@ from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
+from textora_engine.ask import AnswerModelState, AskService
 from textora_engine.search import SearchIndexer, SearchModelState, SearchService
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.security.auth import (
@@ -138,6 +143,12 @@ class CreateJobRequest(BaseModel):
     priority: int = 0
 
 
+class AskRequest(BaseModel):
+    question: str = Field(..., min_length=1, max_length=500)
+    job_id: Optional[str] = Field(None, description="Answer from this one video only")
+    stream: bool = Field(False, description="Send the answer sentence by sentence, as one JSON object per line")
+
+
 class CreateVersionRequest(BaseModel):
     version_tag: str = Field(..., pattern=r"^v[0-9]+(\.[0-9]+)*$")
     dataset_name: str = "default"
@@ -179,6 +190,7 @@ def create_app(
     loopback_only: bool = False,
     web_dir: Optional[Path] = None,
     search_indexer: Optional[SearchIndexer] = None,
+    ask_service: Optional[AskService] = None,
 ) -> FastAPI:
     """
     Construct and configure FastAPI application.
@@ -205,6 +217,7 @@ def create_app(
     dataset_dir = Path(getattr(storage, "root_dir", "./output")).resolve()
     indexer = search_indexer or SearchIndexer(db)
     search = SearchService(db, indexer)
+    ask = ask_service or AskService(search)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / ".platform" / "uploads", limiter.limits.max_file_size_bytes)
 
@@ -613,7 +626,74 @@ def create_app(
         indexer.request_model()
         return {"model": indexer.model_state.value}
 
-    # 6. Datasets & Versions
+    # 6. Questions. Not async, because the answer is written by a model on this computer
+    @app.post("/v1/ask", tags=["Ask"])
+    def ask_videos(payload: AskRequest, actor: Actor = Depends(require("read:jobs"))):
+        """
+        Answer a question from what was said in your videos. Each sentence has the moment it comes from.
+        When the videos do not answer it, "found" is false and there are no sentences.
+        """
+        if payload.job_id:
+            get_own_job(payload.job_id, actor)
+        for state, name in ((indexer.model_state, "search"), (ask.model_state, "answers")):
+            if state.value != "ready":
+                raise HTTPException(
+                    status_code=409, detail=f"Answers need a model. Run on the server: textora-engine models download {name}"
+                )
+        if not indexer.running:
+            indexer.update()
+
+        stop = threading.Event()
+
+        def events() -> Iterator[Dict[str, Any]]:
+            for event in ask.answer(actor.org_id, payload.question, payload.job_id, stop):
+                yield with_job(event, actor) if event["type"] == "sentence" else event
+
+        async def lines() -> AsyncIterator[str]:
+            answer = events()
+            try:
+                # Abandoned when the client leaves, so that the model is told to stop right away
+                while event := await to_thread.run_sync(next, answer, None, abandon_on_cancel=True):
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+            finally:
+                stop.set()
+                with contextlib.suppress(ValueError):
+                    # ValueError means that it is still busy in its thread. It ends there by itself
+                    answer.close()
+
+        if payload.stream:
+            return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+        answer = list(events())
+        return {
+            "question": payload.question,
+            "found": answer[-1]["found"],
+            "reason": answer[-1]["reason"],
+            "sentences": [{k: v for k, v in event.items() if k != "type"} for event in answer if event["type"] == "sentence"],
+        }
+
+    @app.get("/v1/ask/status", tags=["Ask"])
+    def get_ask_status(actor: Actor = Depends(require("read:jobs"))):
+        """Whether the models that answers need are ready. "downloaded" goes from 0 to 1."""
+        return {
+            "model": ask.model_state.value,
+            "search_model": indexer.model_state.value,
+            "downloaded": round(ask.downloaded, 3),
+            "can_download": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            **indexer.progress(actor.org_id),
+        }
+
+    @app.post("/v1/ask/model", status_code=status.HTTP_202_ACCEPTED, tags=["Ask"])
+    def download_answer_model(actor: Actor = Depends(require("create:jobs"))):
+        """Download the free models that answers need, about 1.7 GB, and 135 MB for search. It is needed only once."""
+        if AnswerModelState.UNSUPPORTED == ask.model_state or SearchModelState.UNSUPPORTED == indexer.model_state:
+            raise HTTPException(status_code=409, detail='The server needs: pip install "textora-engine[stt]"')
+        if not indexer.running:
+            raise HTTPException(status_code=409, detail="Run on the server: textora-engine models download search answers")
+        indexer.request_model()
+        ask.request_model()
+        return {"model": ask.model_state.value, "search_model": indexer.model_state.value}
+
+    # 7. Datasets & Versions
     @app.get("/v1/datasets", tags=["Datasets"])
     async def list_datasets(actor: Actor = Depends(require("read:datasets"))):
         return [{"dataset_id": "default", "name": "Default Dataset"}]
@@ -641,7 +721,7 @@ def create_app(
         except FileNotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e))
 
-    # 7. Web app. Mounted last, so that it cannot hide an API path
+    # 8. Web app. Mounted last, so that it cannot hide an API path
     if web_dir:
         app.mount("/", WebAppFiles(directory=web_dir, html=True), name="web")
 

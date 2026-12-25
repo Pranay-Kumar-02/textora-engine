@@ -101,6 +101,13 @@ class SearchResource(_BaseResource):
         return self.client._request("GET", f"/v1/search?{params}")["moments"]
 
 
+class AskResource(_BaseResource):
+    def __call__(self, question: str, job_id: Optional[str] = None, timeout: float = 300.0) -> Dict[str, Any]:
+        """Answer a question from what was said in the videos. Each sentence has its video and its second."""
+        payload = {"question": question, "job_id": job_id}
+        return self.client._request("POST", "/v1/ask", payload=payload, timeout=timeout)
+
+
 class DatasetsResource(_BaseResource):
     def list(self) -> List[Dict[str, Any]]:
         return self.client._request("GET", "/v1/datasets")
@@ -131,6 +138,7 @@ class TextoraClient:
 
         self.projects = ProjectsResource(self)
         self.search = SearchResource(self)
+        self.ask = AskResource(self)
         self.jobs = JobsResource(self)
         self.datasets = DatasetsResource(self)
 
@@ -149,6 +157,7 @@ class TextoraClient:
         path: str,
         payload: Optional[Dict[str, Any]] = None,
         headers: Optional[Dict[str, str]] = None,
+        timeout: Optional[float] = None,
     ) -> Any:
         url = f"{self.base_url}{path}"
         req_headers = {
@@ -169,7 +178,7 @@ class TextoraClient:
         req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method)
 
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as response:
                 resp_bytes = response.read()
                 if not resp_bytes:
                     return None

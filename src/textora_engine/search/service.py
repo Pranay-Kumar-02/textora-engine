@@ -24,6 +24,12 @@ MIN_SIMILARITY = 0.80
 MAX_BELOW_BEST = 0.03
 MAX_MEANING_RESULTS = 8
 
+QUESTION_CANDIDATES = 20
+# Lower than for search, because the model that reads the excerpts also judges whether they answer the question
+MIN_QUESTION_SIMILARITY = 0.78
+# Usual constant of reciprocal rank fusion. It keeps one high rank from outweighing two good ones
+RANK_OFFSET = 60
+
 
 class SearchService:
     def __init__(self, db: DatabaseBackend, indexer: SearchIndexer):
@@ -112,6 +118,79 @@ class SearchService:
                 moments.append({**moment[0], "score": round(score, 3)})
         details = self._videos(list({m["job_id"] for m in moments}))
         return [{**details[m["job_id"]], **m} for m in moments if m["job_id"] in details]
+
+    def for_question(
+        self, org_id: str, question: str, job_id: Optional[str] = None, limit: int = 6
+    ) -> List[Dict[str, Any]]:
+        """
+        The excerpts most likely to answer a question, best first, or none when nothing comes close.
+        Meaning and words are ranked apart and then combined, because each finds what the other misses.
+        """
+        model = self.indexer.model()
+        phrases = parse_query(question)
+        if model is None or not phrases:
+            return []
+        ids, vectors = self._load_vectors(org_id)
+        if job_id:
+            import numpy as np
+
+            own = {r["id"] for r in self.db.fetchall(
+                "SELECT p.id FROM search_passages p JOIN search_videos v ON v.id = p.video_id WHERE v.job_id = ?",
+                (job_id,),
+            )}
+            keep = np.array([int(i) in own for i in ids], dtype=bool)
+            ids, vectors = ids[keep], vectors[keep]
+        if len(ids) == 0:
+            return []
+
+        scores = vectors @ model.embed_query(question)
+        if float(scores.max()) < MIN_QUESTION_SIMILARITY:
+            return []
+        by_meaning = [int(ids[i]) for i in (-scores).argsort()[:QUESTION_CANDIDATES]]
+        only_job = "AND j.id = ?" if job_id else ""
+        by_words = [r["id"] for r in self.db.fetchall(
+            f"""
+            SELECT p.id FROM search_words JOIN search_passages p ON p.id = search_words.rowid
+            JOIN search_videos v ON v.id = p.video_id JOIN jobs j ON j.id = v.job_id
+            WHERE search_words MATCH ? AND j.org_id = ? {only_job}
+            ORDER BY bm25(search_words) LIMIT ?
+            """,
+            (" OR ".join(p.fts() for p in phrases), org_id, *([job_id] if job_id else []), QUESTION_CANDIDATES),
+        )]
+        points: Dict[int, float] = {}
+        for ranking in (by_meaning, by_words):
+            for place, passage in enumerate(ranking):
+                points[passage] = points.get(passage, 0.0) + 1.0 / (RANK_OFFSET + place)
+        chosen = sorted(points, key=lambda i: (-points[i], i))[:limit]
+        return self._excerpts(chosen)
+
+    def _excerpts(self, passage_ids: List[int]) -> List[Dict[str, Any]]:
+        """Passages with the one that follows, since an answer often continues there. Neighbours are joined."""
+        # IDs of one video follow each other, and the next video is ruled out by its video_id
+        wanted = sorted({i + step for i in passage_ids for step in (0, 1)})
+        rows = {r["id"]: r for r in self.db.fetchall(
+            "SELECT p.id, p.video_id, v.job_id, p.text, p.lines_json FROM search_passages p "
+            f"JOIN search_videos v ON v.id = p.video_id WHERE p.id IN ({','.join('?' * len(wanted))})",
+            tuple(wanted),
+        )}
+        videos = {rows[i]["video_id"] for i in passage_ids if i in rows}
+        excerpts: List[Dict[str, Any]] = []
+        for i in wanted:
+            row = rows.get(i)
+            if row is None or row["video_id"] not in videos:
+                continue
+            if i not in passage_ids and (i - 1 not in rows or rows[i - 1]["video_id"] != row["video_id"]):
+                continue
+            lines = _lines(row["text"], json.loads(row["lines_json"]))
+            rank = passage_ids.index(i) if i in passage_ids else len(passage_ids)
+            last = excerpts[-1] if excerpts else None
+            if last and last["job_id"] == row["job_id"] and last["last_id"] == i - 1:
+                last["lines"] += lines
+                last["last_id"], last["rank"] = i, min(last["rank"], rank)
+            else:
+                excerpts.append({"job_id": row["job_id"], "lines": lines, "last_id": i, "rank": rank})
+        excerpts.sort(key=lambda e: e["rank"])
+        return [{"job_id": e["job_id"], "lines": e["lines"]} for e in excerpts]
 
     def _matching_passages(self, org_id: str, phrases: List[Phrase], job_id: Optional[str]) -> List[Dict[str, Any]]:
         only_job = "AND j.id = ?" if job_id else ""
@@ -206,6 +285,12 @@ class SearchService:
             vectors = np.frombuffer(b"".join(r["vector"] for r in rows), dtype="<f4").reshape(len(rows), -1 if rows else 0)
             self._vectors[org_id] = (version, ids, vectors)
             return ids, vectors
+
+
+def _lines(text: str, offsets: List[List[float]]) -> List[Tuple[float, str]]:
+    """Split a passage back into its spoken lines, as (seconds, text)."""
+    ends = [int(offset) for _, offset in offsets[1:]] + [len(text)]
+    return [(start, text[int(offset):end].strip()) for (start, offset), end in zip(offsets, ends)]
 
 
 def _snippet(text: str, spans: List[Tuple[int, int]]) -> List[Dict[str, Any]]:

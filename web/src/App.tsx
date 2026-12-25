@@ -3,6 +3,7 @@ import { api, ApiError, getKey, setKey, type Job, type Session } from "./api";
 import { DeckView } from "./deck/DeckView";
 import { isActive, titleOf } from "./format";
 import { scrollTo } from "./motion";
+import { Ask } from "./views/Ask";
 import { Intake } from "./views/Intake";
 import { KeyGate } from "./views/KeyGate";
 import { Library } from "./views/Library";
@@ -15,19 +16,31 @@ interface Route {
   /** The moment to open the video at, in seconds. */
   at: number | null;
   search: string | null;
+  /** A question, about all videos or about one. */
+  ask: { jobId: string | null; question: string } | null;
 }
 
 function readRoute(): Route {
   const [, jobId = null, at] = /^#\/v\/([\w-]+)(?:\/(\d+(?:\.\d+)?))?$/.exec(location.hash) ?? [];
   const search = /^#\/search(?:\/(.*))?$/.exec(location.hash);
-  let query = "";
+  const ask = /^#\/ask(?:\/in\/([\w-]+))?(?:\/(.*))?$/.exec(location.hash);
+  return {
+    jobId,
+    at: at ? Number(at) : null,
+    search: search ? decode(search[1]) : null,
+    ask: ask ? { jobId: ask[1] ?? null, question: decode(ask[2]) } : null,
+  };
+}
+
+function decode(text = ""): string {
   try {
-    query = decodeURIComponent(search?.[1] ?? "");
+    return decodeURIComponent(text);
   } catch {
     // A link that was cut off in the middle of a character
+    return "";
   }
-  return { jobId, at: at ? Number(at) : null, search: search ? query : null };
 }
+
 export const openJob = (id: string | null) => {
   location.hash = id ? `/v/${id}` : "/";
 };
@@ -114,8 +127,8 @@ export function App() {
   }, [jobId, jobs, job, fail]);
 
   useEffect(() => {
-    document.title = job ? `${titleOf(job)} | Textora` : route.search !== null ? "Search | Textora" : "Textora";
-  }, [job, route.search]);
+    document.title = job ? `${titleOf(job)} | Textora` : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
+  }, [job, route.search, route.ask]);
 
   const added = (next: Job) => {
     setJobs((all) => [next, ...(all ?? []).filter((j) => j.id !== next.id)]);
@@ -137,8 +150,9 @@ export function App() {
       <header className="bar">
         <a className="wordmark" href="#/">Textora</a>
         <nav aria-label="Main">
+          {session && <a href="#/ask">Ask</a>}
           {session && <a href="#/search">Search</a>}
-          <a href="/?about">About Textora</a>
+          <a href="/?about">About</a>
           <a href="/developer/">Developer</a>
           {session?.requires_key && getKey() && (
             <button className="quiet" onClick={() => { setKey(null); setSession(null); setJobs(null); setNeedsKey(true); }}>
@@ -154,7 +168,9 @@ export function App() {
         </div>
       )}
       <main>
-        {route.search !== null && session ? (
+        {route.ask && session ? (
+          <Ask key={`${route.ask.jobId} ${route.ask.question}`} jobId={route.ask.jobId} initial={route.ask.question} onError={fail} />
+        ) : route.search !== null && session ? (
           <Search initial={route.search} onError={fail} />
         ) : reading && job ? (
           <TranscriptView key={`${job.id} ${route.at}`} job={job} at={route.at} canDelete={session?.can_delete ?? false} onDeleted={deleted} onError={fail} />

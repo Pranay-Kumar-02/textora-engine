@@ -180,7 +180,10 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
       <header>
         <div className="top">
           <a className="back" href="#/">All videos</a>
-          {canDelete && <DeleteVideo job={job} onDeleted={onDeleted} onDelete={closeVideo} />}
+          <div className="top-actions">
+            <a className="back" href={`#/ask/in/${job.id}`}>Ask this video</a>
+            {canDelete && <DeleteVideo job={job} onDeleted={onDeleted} onDelete={closeVideo} />}
+          </div>
         </div>
         <h1 className="title">{titleOf(job)}</h1>
         <p className="under">{facts ?? "Opening the text"}</p>

@@ -9,6 +9,8 @@ export const isYouTube = (job: Job) => YOUTUBE.test(job.source_uri);
 export const titleOf = (job: Job) =>
   job.metadata.title?.replaceAll("_", " ") ?? (isYouTube(job) ? "YouTube video" : job.source_uri);
 
+export const momentLink = (job: Job, start: number) => `#/v/${job.id}/${start}`;
+
 export function stageOf(job: Job): string {
   switch (job.state) {
     case "QUEUED": return "Waiting to start";

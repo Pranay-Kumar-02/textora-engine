@@ -69,6 +69,27 @@ export interface SearchStatus {
   understood: number;
 }
 
+type ModelState = SearchStatus["model"];
+
+export interface AskStatus extends Omit<SearchStatus, "model"> {
+  model: ModelState;
+  search_model: ModelState;
+  /** From 0 to 1. */
+  downloaded: number;
+}
+
+export interface AnswerSentence {
+  text: string;
+  start: number;
+  job: Job;
+}
+
+type AskEvent =
+  | { type: "waiting" }
+  | { type: "reading"; excerpts: number }
+  | ({ type: "sentence" } & AnswerSentence)
+  | { type: "done"; found: boolean; reason: "not_found" | "model" | null };
+
 export interface Settings {
   language: string;
   stt_model: string;
@@ -134,6 +155,28 @@ export const api = {
     (await get<{ moments: (Moment & { job: Job })[] }>(`/v1/search?${new URLSearchParams({ q: query, mode: "meaning" })}`, signal)).moments,
   searchStatus: () => get<SearchStatus>("/v1/search/status"),
   downloadSearchModel: () => request("/v1/search/model", { method: "POST" }),
+
+  askStatus: () => get<AskStatus>("/v1/ask/status"),
+  downloadAnswerModel: () => request("/v1/ask/model", { method: "POST" }),
+  /** The answer arrives sentence by sentence, one JSON object per line. */
+  ask: async function* (question: string, jobId: string | null, signal: AbortSignal): AsyncGenerator<AskEvent> {
+    const response = await request("/v1/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, job_id: jobId, stream: true }),
+      signal,
+    });
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+      rest = lines.pop()!;
+      for (const line of lines) if (line) yield JSON.parse(line) as AskEvent;
+    }
+  },
 
   submit: async (source: string, settings: Settings, title?: string): Promise<Job> => {
     const response = await request("/v1/jobs", {

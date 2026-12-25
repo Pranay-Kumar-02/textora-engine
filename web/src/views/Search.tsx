@@ -2,11 +2,10 @@ import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Job, type Moment, type SearchStatus, type Snippet, type VideoMatch } from "../api";
-import { clock, titleOf } from "../format";
+import { clock, momentLink, titleOf } from "../format";
 import { reducedMotion } from "../motion";
 
 const PAGE = 20;
-const momentLink = (job: Job, start: number) => `#/v/${job.id}/${start}`;
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en")} ${n === 1 ? one : many}`;
 
 function Words({ snippet }: { snippet: Snippet }) {

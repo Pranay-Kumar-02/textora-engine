@@ -631,29 +631,66 @@ def revoke_key_cmd(
     console.print(f"Revoked {key_id}")
 
 
-models_app = typer.Typer(help="Download speech and search models, so that they work without internet.", no_args_is_help=True)
+@app.command(name="ask", help="Answer a question from what was said in the videos processed by the server.")
+def ask_cmd(
+    question: List[str] = typer.Argument(..., help="Your question, in any language."),
+    org_id: str = typer.Option("default_org", "--org", help="Organization whose videos to use."),
+    output_dir: Path = typer.Option(Path("./output"), "--output", "-o", help="Root output directory."),
+    db_path: Optional[Path] = typer.Option(None, "--db-path", help="Path to SQLite platform database."),
+):
+    from textora_engine.ask import AnswerModelState, AskService
+    from textora_engine.db import JobRepository
+    from textora_engine.search import SearchIndexer, SearchModelState, SearchService
+
+    db = _open_platform_db(output_dir, db_path)
+    indexer = SearchIndexer(db)
+    service, jobs = AskService(SearchService(db, indexer)), JobRepository(db)
+    if indexer.model_state != SearchModelState.READY or service.model_state != AnswerModelState.READY:
+        typer.echo("Answers need two models. Run once: textora-engine models download search answers", err=True)
+        raise typer.Exit(code=1)
+    indexer.update()
+    for event in service.answer(org_id, " ".join(question)):
+        if event["type"] == "sentence":
+            job, seconds = jobs.get_job(event["job_id"]), int(event["start"])
+            typer.echo(event["text"])
+            typer.echo(f"  {seconds // 60}:{seconds % 60:02d}  {job.metadata.get('title') or job.source_uri}")
+        elif event["type"] == "done" and event["reason"] == "not_found":
+            typer.echo("Your videos don't seem to answer this.")
+        elif event["type"] == "done" and event["reason"] == "model":
+            typer.echo("The answer model could not be opened. It can need up to 4 GB of memory to start.", err=True)
+            raise typer.Exit(code=1)
+
+
+models_app = typer.Typer(help="Download speech, search and answer models, so that they work without internet.", no_args_is_help=True)
 app.add_typer(models_app, name="models")
 
 SPEECH_MODELS = ("tiny", "base", "small", "medium", "large-v3")
 SEARCH_MODEL = "search"
+ANSWER_MODEL = "answers"
 
 
 @models_app.command(name="download", help="Download models once, for use without internet.")
 def download_models_cmd(
-    names: List[str] = typer.Argument(..., help="Speech models: tiny, base, small, medium, or large-v3. For search by meaning: search."),
+    names: List[str] = typer.Argument(..., help="Speech models: tiny, base, small, medium, or large-v3. For search by meaning: search. For answers to questions: answers."),
 ):
     from textora_engine.exceptions import TextoraEngineError
+    from textora_engine.ask import get_answer_model
     from textora_engine.search import get_search_model
     from textora_engine.stt.faster_whisper_provider import get_model
 
-    known = (*SPEECH_MODELS, SEARCH_MODEL)
+    known = (*SPEECH_MODELS, SEARCH_MODEL, ANSWER_MODEL)
     unknown = [name for name in names if name not in known]
     if unknown:
         raise typer.BadParameter(f"Unknown model '{unknown[0]}'. Use one of: {', '.join(known)}")
     for name in names:
         console.print(f"Getting {name} model")
         try:
-            get_search_model() if name == SEARCH_MODEL else get_model(name)
+            if name == SEARCH_MODEL:
+                get_search_model()
+            elif name == ANSWER_MODEL:
+                get_answer_model()
+            else:
+                get_model(name)
         except TextoraEngineError as e:
             console.print(f"[bold red]{e}[/bold red]")
             raise typer.Exit(code=1)
@@ -662,12 +699,14 @@ def download_models_cmd(
 
 @models_app.command(name="list", help="Show which models are on this computer.")
 def list_models_cmd():
+    from textora_engine.ask import find_answer_model
     from textora_engine.search import find_search_model
     from textora_engine.stt.faster_whisper_provider import find_model
 
     for name in SPEECH_MODELS:
         typer.echo(f"{name:<10}{'ready' if find_model(name) else 'not downloaded'}")
     typer.echo(f"{SEARCH_MODEL:<10}{'ready' if find_search_model() else 'not downloaded'}")
+    typer.echo(f"{ANSWER_MODEL:<10}{'ready' if find_answer_model() else 'not downloaded'}")
 
 
 def main():

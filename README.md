@@ -21,7 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?style=flat-square&logo=python" alt="Python Versions">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Automated%20Tests-232%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
+  <img src="https://img.shields.io/badge/Automated%20Tests-252%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
   <img src="https://img.shields.io/badge/E2E%20Scenarios-14%2F14%20Passed-brightgreen?style=flat-square" alt="E2E Scenarios">
   <img src="https://img.shields.io/badge/Architecture-Clean%204--Layer-purple?style=flat-square" alt="Architecture">
   <img src="https://img.shields.io/badge/Storage-Content--Addressed%20SHA--256-orange?style=flat-square" alt="Storage">
@@ -319,7 +319,7 @@ Example Output:
 
 ## CLI Reference
 
-Textora Engine exposes 12 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
+Textora Engine exposes 13 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
 
 ```bash
 textora-engine [COMMAND] [OPTIONS]
@@ -338,6 +338,7 @@ textora-engine [COMMAND] [OPTIONS]
 | `repair` | Non-destructively rebuild missing manifests and unindexed files. | *(Target directory argument)* | `textora-engine repair ./data` |
 | `version` | Create or list immutable dataset release snapshots. | `action` (`create`/`list`), `--version-tag` | `textora-engine version create ./data --version-tag v1.0.0` |
 | `search` | Find where something was said in all videos processed by the server. | `--meaning`, `--limit`, `-o` | `textora-engine search "next hop" -o ./output` |
+| `ask` | Answer a question from what was said in the videos, with the moments. | `-o` | `textora-engine ask "why is the next hop important?" -o ./output` |
 | `serve` | Launch the Textora Engine HTTP REST API server. | `--host`, `--port`, `--output`, `--db-path` | `textora-engine serve --port 8000` |
 
 ### Key CLI Examples
@@ -399,6 +400,12 @@ It can also find moments that are close in meaning: other words for the same thi
 
 Videos from before this feature are added when the server starts.
 
+### Ask Your Videos
+
+**Ask** answers a question from what was said in your videos, or in one of them. Each sentence of the answer has the moment it comes from, and one click opens the video there. When the videos do not answer a question, Textora says so.
+
+The answer is written on your own computer by a free model ([Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), Apache 2.0 license). Download it once, about 1.7 GB, from the Ask page or with `textora-engine models download search answers`. It needs the speech add-on, `pip install -e ".[server,stt]"`. It uses about 2 GB of memory, and up to 4 GB for a moment while it starts. The memory is freed after ten minutes without a question. It is a small model and can still get a detail wrong, so check the moments before you rely on an answer. Questions in Hindi, Telugu and other Indian languages are understood, but the answer comes in the language of the video, because the model does not write those languages well.
+
 ### Use Without Internet
 
 Textora is free and needs no paid service or outside account. Video files are processed on your own computer. Internet is needed only to install Textora, to read YouTube videos, and to download each model once. Do that ahead of time with:
@@ -406,6 +413,7 @@ Textora is free and needs no paid service or outside account. Video files are pr
 ```bash
 textora-engine models download base   # tiny, base, small, medium, or large-v3
 textora-engine models download search # search by meaning
+textora-engine models download answers # answers to questions, together with search
 textora-engine models list
 ```
 
@@ -462,6 +470,11 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 - `GET /v1/search?q=lost+data&mode=meaning`: Find moments that say something similar, closest first.
 - `GET /v1/search/status`: How much of the text can be searched, and whether the model for search by meaning is ready.
 - `POST /v1/search/model`: Download that model in the background.
+
+#### Ask
+- `POST /v1/ask`: Answer a question from the videos, for example `{"question": "Why is the next hop important?"}`. Add `job_id` to use one video, or `"stream": true` to get the answer sentence by sentence as JSON lines.
+- `GET /v1/ask/status`: Whether the models for answers are ready, and how far their download is.
+- `POST /v1/ask/model`: Download those models in the background.
 
 #### Datasets & Versions
 - `GET /v1/datasets`: List managed datasets.
@@ -542,6 +555,10 @@ try:
     # 5. Find where something was said in all videos
     for video in client.search.words("next hop")["videos"]:
         print(video["job"]["metadata"].get("title"), video["starts"])
+
+    # 6. Ask a question. Each sentence of the answer has its video and its second
+    for sentence in client.ask("Why is the next hop important?")["sentences"]:
+        print(sentence["text"], sentence["job"]["id"], sentence["start"])
 
 except TextoraAPIError as e:
     print(f"API Error [{e.status_code}] ({e.error_code}): {e.message}")
@@ -695,7 +712,7 @@ python tests/test_e2e_real_world.py
 ### Verified Test Summary
 
 ```
-============================= 232 passed =============================
+============================= 252 passed =============================
 ```
 
 - **Domain & State Machine**: State transition validation, lifecycle enforcement, entity serialization.
@@ -714,6 +731,7 @@ python tests/test_e2e_real_world.py
 ```text
 src/textora_engine/
 ├── api/                      # FastAPI REST application, endpoints, and error schemas
+├── ask/                      # Answers to questions, written by a local model from what was said
 ├── cli.py                    # Typer & Rich CLI subcommands
 ├── config.py                 # TextoraConfig, profile definitions, and TOML parser
 ├── dataset/                  # Immutable dataset versioning and non-destructive repair

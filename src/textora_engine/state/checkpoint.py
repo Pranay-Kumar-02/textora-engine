@@ -11,6 +11,7 @@ import threading
 from typing import Any, Dict, Iterable, Optional
 
 from textora_engine.models import ErrorCategory, ProcessStatus
+from textora_engine.storage.library import find_in_library
 from textora_engine.storage.writer import atomic_write_text
 
 logger = logging.getLogger("textora_engine.state")
@@ -61,7 +62,7 @@ class StateManager:
             out_str = rec.get("output_path")
             if not out_str:
                 return False
-            p = Path(out_str)
+            p = find_in_library(out_str, self.state_dir.parent) or Path(out_str)
             if not p.exists() or p.stat().st_size == 0:
                 return False
 

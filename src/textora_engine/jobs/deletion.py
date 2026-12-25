@@ -16,6 +16,7 @@ from textora_engine.discovery.detector import generate_local_file_id
 from textora_engine.domain.entities import Job, JobState
 from textora_engine.lineage.tracker import forget_job
 from textora_engine.state.checkpoint import StateManager
+from textora_engine.storage.library import LibraryFiles, find_in_library
 from textora_engine.storage.manifest import ManifestManager
 from textora_engine.storage.uploads import UploadStore
 
@@ -36,6 +37,7 @@ def delete_job(db: DatabaseBackend, job: Job, dataset_dir: Path, uploads: Upload
     """
     jobs = JobRepository(db)
     artifacts = ArtifactRepository(db)
+    library = LibraryFiles(artifacts, dataset_dir)
     if job.state not in FINISHED_STATES:
         raise JobInUseError("This video is still being processed. Stop it first.")
     # A cancelled job keeps running until its next progress report. A crashed one has no heartbeat
@@ -43,16 +45,14 @@ def delete_job(db: DatabaseBackend, job: Job, dataset_dir: Path, uploads: Upload
         raise JobInUseError("This video is still stopping. Try again in a moment.")
 
     dataset_dir = Path(dataset_dir).resolve()
-    files = [
-        path
-        for path in (Path(a.storage_path).resolve() for a in artifacts.list_by_job(job.id))
-        if path.is_relative_to(dataset_dir) and not artifacts.is_used_by_another_job(str(path), job.id)
-    ]
-    removes_upload = uploads.id_of(job.source_uri) is not None and not jobs.has_other_job_for_source(job)
+    files = [path for path in map(library.find_deletable, artifacts.list_by_job(job.id)) if path]
+    video = uploads.locate(job.source_uri)
+    removes_upload = video is not None and not jobs.is_upload_used_by_another_job(video.parent.name, job.id)
 
-    source_ids = {r.source_id for r in ManifestManager(dataset_dir).all_records() if Path(r.output_path) in files}
-    if removes_upload and Path(job.source_uri).is_file():
-        source_ids.add(generate_local_file_id(Path(job.source_uri)))
+    records = ManifestManager(dataset_dir).all_records()
+    source_ids = {r.source_id for r in records if find_in_library(r.output_path, dataset_dir) in files}
+    if removes_upload and video.is_file():
+        source_ids.add(generate_local_file_id(video, known_as=job.source_uri))
 
     try:
         for path in files:

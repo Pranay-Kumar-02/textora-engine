@@ -13,9 +13,11 @@ import threading
 from typing import Any, Callable, Dict, Optional
 
 from textora_engine.db.connection import DatabaseBackend
+from textora_engine.db.repositories import ArtifactRepository
 from textora_engine.domain.entities import ArtifactType, JobState
 from textora_engine.search import embedder
 from textora_engine.search.text import SHARED_WORDS, build_passages, split_lines, split_statements, split_words
+from textora_engine.storage.library import LibraryFiles
 
 logger = logging.getLogger("textora_engine.search")
 
@@ -45,8 +47,12 @@ class SearchIndexer:
         get_model: Callable[[], Path] = embedder.get_search_model,
         load_model: Callable[[Path], Any] = embedder.SearchModel,
         supported: Callable[[], bool] = embedder.is_supported,
+        library_dir: Optional[Path] = None,
     ):
+        """library_dir is the current output folder, to find the texts of a library that was moved."""
         self.db = db
+        self._artifacts = ArtifactRepository(db)
+        self._library = LibraryFiles(self._artifacts, library_dir) if library_dir else None
         self._find_model = find_model
         self._get_model = get_model
         self._load_model = load_model
@@ -126,29 +132,33 @@ class SearchIndexer:
         """Add the finished videos that are not in the index yet. Returns how many were added."""
         rows = self.db.fetchall(
             """
-            SELECT j.id, (
-                SELECT a.storage_path FROM artifacts a
-                WHERE a.job_id = j.id AND a.artifact_type = ? ORDER BY a.created_at DESC LIMIT 1
-            ) AS path
-            FROM jobs j LEFT JOIN search_videos v ON v.job_id = j.id
+            SELECT j.id FROM jobs j LEFT JOIN search_videos v ON v.job_id = j.id
             WHERE j.state = ? AND v.job_id IS NULL ORDER BY j.created_at
             """,
-            (ArtifactType.SEGMENTS_JSON.value, JobState.COMPLETED.value),
+            (JobState.COMPLETED.value,),
         )
         added = 0
         for row in rows:
             if self._stop_event.is_set():
                 break
             try:
-                self._add_video(row["id"], self._read_segments(row["path"]))
+                self._add_video(row["id"], self._read_segments(self._find_segments(row["id"])))
                 added += 1
             except sqlite3.IntegrityError:
                 # The video was deleted, or another server added it, since the list was read
                 continue
         return added
 
+    def _find_segments(self, job_id: str) -> Optional[Path]:
+        files = [a for a in self._artifacts.list_by_job(job_id) if a.artifact_type == ArtifactType.SEGMENTS_JSON]
+        if not files:
+            return None
+        newest = max(files, key=lambda a: a.created_at)
+        path = self._library.find(newest) if self._library else None
+        return path if path and path.is_file() else Path(newest.storage_path)
+
     @staticmethod
-    def _read_segments(path: Optional[str]) -> list:
+    def _read_segments(path: Optional[Path]) -> list:
         try:
             data = json.loads(Path(path or "").read_text(encoding="utf-8"))
             return [s for s in data["segments"] if isinstance(s, dict)]

@@ -63,16 +63,17 @@ def extract_youtube_playlist_id(text: str) -> Optional[str]:
     return None
 
 
-def generate_local_file_id(file_path: Path) -> str:
+def generate_local_file_id(file_path: Path, known_as: Optional[str] = None) -> str:
     """
     Generate a stable, deterministic source identifier for a local file
     based on normalized name, size, and header hash.
+    known_as is the full path the file had when it was processed, if it was moved since.
     """
     resolved = file_path.resolve()
     size = resolved.stat().st_size if resolved.exists() else 0
     # Hash the file stem + size + first 16KB header for fast uniqueness
     hasher = hashlib.sha256()
-    hasher.update(str(resolved).encode("utf-8"))
+    hasher.update((known_as or str(resolved)).encode("utf-8"))
     hasher.update(str(size).encode("utf-8"))
     try:
         with open(resolved, "rb") as f:

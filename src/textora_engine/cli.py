@@ -491,7 +491,7 @@ def serve_cmd(
 
     web_dir = Path(__file__).parent / "web" / "static"
     has_web_app = (web_dir / "index.html").is_file()
-    indexer = SearchIndexer(db)
+    indexer = SearchIndexer(db, library_dir=resolved_output)
     api_app = create_app(
         db=db,
         queue=queue,
@@ -539,7 +539,7 @@ def search_cmd(
     from textora_engine.search import SearchIndexer, SearchModelState, SearchService
 
     db = _open_platform_db(output_dir, db_path)
-    indexer = SearchIndexer(db)
+    indexer = SearchIndexer(db, library_dir=output_dir)
     if meaning and indexer.model_state != SearchModelState.READY:
         typer.echo("Search by meaning needs its model. Run once: textora-engine models download search", err=True)
         raise typer.Exit(code=1)
@@ -643,7 +643,7 @@ def ask_cmd(
     from textora_engine.search import SearchIndexer, SearchModelState, SearchService
 
     db = _open_platform_db(output_dir, db_path)
-    indexer = SearchIndexer(db)
+    indexer = SearchIndexer(db, library_dir=output_dir)
     service, jobs = AskService(SearchService(db, indexer)), JobRepository(db)
     if indexer.model_state != SearchModelState.READY or service.model_state != AnswerModelState.READY:
         typer.echo("Answers need two models. Run once: textora-engine models download search answers", err=True)

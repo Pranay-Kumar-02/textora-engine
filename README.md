@@ -392,6 +392,8 @@ To use it on your own computer without a key, start the server with `serve --no-
 
 Uploaded videos play next to their text: the line being spoken is highlighted, and a timestamp jumps to that moment. Deleting a video removes its text, its files, and the uploaded copy.
 
+You can move, rename, or copy the output folder. Stop the server first, then start it with the new `--output`.
+
 ### Search All Videos
 
 **Search** finds every video in which something was said, shows where in the video it comes up, and opens the text and the video at that moment. All words must be said close together. Put them in "quotes" to find them exactly in that order.

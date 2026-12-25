@@ -21,7 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?style=flat-square&logo=python" alt="Python Versions">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Automated%20Tests-252%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
+  <img src="https://img.shields.io/badge/Automated%20Tests-265%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
   <img src="https://img.shields.io/badge/E2E%20Scenarios-14%2F14%20Passed-brightgreen?style=flat-square" alt="E2E Scenarios">
   <img src="https://img.shields.io/badge/Architecture-Clean%204--Layer-purple?style=flat-square" alt="Architecture">
   <img src="https://img.shields.io/badge/Storage-Content--Addressed%20SHA--256-orange?style=flat-square" alt="Storage">
@@ -400,6 +400,12 @@ It can also find moments that are close in meaning: other words for the same thi
 
 Videos from before this feature are added when the server starts.
 
+### What's New Here
+
+When you open a video, **What's new here** shows which sentences your other videos also say, even in other words. It can fade them, so that the parts that are likely new stand out, and links each one to the moment in the other video.
+
+It uses the same free model as search by meaning and works offline. It only compares, so it can be wrong: of 43 sentences it marked in five real videos, about 8 in 10 were true repeats when checked by reading. It marks only close matches, so it also misses some.
+
 ### Ask Your Videos
 
 **Ask** answers a question from what was said in your videos, or in one of them. Each sentence of the answer has the moment it comes from, and one click opens the video there. When the videos do not answer a question, Textora says so.
@@ -468,6 +474,7 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 #### Search
 - `GET /v1/search?q=next+hop`: Find the videos in which these words are said, with their moments (`limit`, `offset`). Add `job_id` for all moments of one video.
 - `GET /v1/search?q=lost+data&mode=meaning`: Find moments that say something similar, closest first.
+- `GET /v1/jobs/{job_id}/repeats`: Find the sentences of a video that your other videos also say, each with its moment there.
 - `GET /v1/search/status`: How much of the text can be searched, and whether the model for search by meaning is ready.
 - `POST /v1/search/model`: Download that model in the background.
 
@@ -555,6 +562,10 @@ try:
     # 5. Find where something was said in all videos
     for video in client.search.words("next hop")["videos"]:
         print(video["job"]["metadata"].get("title"), video["starts"])
+
+    # What does this video say that other videos also say?
+    for repeat in client.jobs.repeats(job_id)["repeats"]:
+        print(repeat["start"], repeat["text"], repeat["also"]["start"])
 
     # 6. Ask a question. Each sentence of the answer has its video and its second
     for sentence in client.ask("Why is the next hop important?")["sentences"]:
@@ -712,7 +723,7 @@ python tests/test_e2e_real_world.py
 ### Verified Test Summary
 
 ```
-============================= 252 passed =============================
+============================= 265 passed =============================
 ```
 
 - **Domain & State Machine**: State transition validation, lifecycle enforcement, entity serialization.

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Artifact, type Job, type Transcript } from "../api";
-import { clock, isYouTube, languageName, paragraphs, titleOf } from "../format";
+import { api, type Artifact, type Job, type Repeat, type Transcript } from "../api";
+import { clock, isYouTube, languageName, momentLink, paragraphs, titleOf } from "../format";
 import { inView, scrollTo } from "../motion";
 import { DeleteVideo } from "./DeleteVideo";
 import { Player } from "./Player";
+import { useRepeats, WhatsNew } from "./WhatsNew";
 
 const DOWNLOADS: [Artifact["artifact_type"], string, string][] = [
   ["TRANSCRIPT_TXT", "Text", "txt"],
@@ -14,11 +15,8 @@ const DOWNLOADS: [Artifact["artifact_type"], string, string][] = [
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Mark the line being spoken, without changing the page's elements, so that it works together with search. */
-function markSpoken(paragraph: HTMLElement | null, from = 0, to = 0): void {
-  if (!("highlights" in CSS)) return;
-  CSS.highlights.delete("spoken");
-  if (!paragraph) return;
+/** Find a part of a paragraph's text, which can be spread over several elements. */
+function rangeIn(paragraph: HTMLElement, from: number, to: number): Range | null {
   const range = new Range();
   const texts = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
   let offset = 0;
@@ -31,11 +29,67 @@ function markSpoken(paragraph: HTMLElement | null, from = 0, to = 0): void {
     }
     if (started && to <= end) {
       range.setEnd(node, to - offset);
-      CSS.highlights.set("spoken", new Highlight(range));
-      return;
+      return range;
     }
     offset = end;
   }
+  return null;
+}
+
+/** Mark parts of the text without changing the page's elements, so that it works together with search. */
+function highlight(name: "spoken" | "heard", ranges: (Range | null)[]): void {
+  if (!("highlights" in CSS)) return;
+  const found = ranges.filter((r) => r !== null);
+  if (!found.length) return void CSS.highlights.delete(name);
+  const marks = new Highlight(...found);
+  marks.priority = name === "spoken" ? 1 : 0;
+  CSS.highlights.set(name, marks);
+}
+
+interface Part { from: number; to: number; repeat: Repeat }
+
+/** Find each repeated sentence in the paragraphs. The server counts characters without spaces. */
+function placeRepeats(texts: string[], repeats: Repeat[]): Part[][] {
+  let count = 0;
+  let next = 0;
+  return texts.map((text) => {
+    const parts: Part[] = [];
+    let from = -1;
+    let offset = 0;
+    for (const character of text) {
+      if (/\S/.test(character)) {
+        const repeat = repeats[next];
+        if (repeat && count >= repeat.from && from < 0) from = offset;
+        count++;
+        if (repeat && count === repeat.to) {
+          parts.push({ from, to: offset + character.length, repeat });
+          from = -1;
+          next++;
+        }
+      }
+      offset += character.length;
+    }
+    // The sentence goes on in the next paragraph
+    if (from >= 0) parts.push({ from, to: offset, repeat: repeats[next]! });
+    return parts;
+  });
+}
+
+// Kept while the page is open, so that coming back from another video finds the text as it was
+let fadeRepeats = false;
+
+function Also({ parts, videos }: { parts: Part[]; videos: Job[] }) {
+  const places = new Map(parts.map(({ repeat: { also } }) => [`${also.job_id} ${also.start}`, also]));
+  return (
+    <ul className="also">
+      {[...places].map(([key, also]) => {
+        const video = videos.find((v) => v.id === also.job_id);
+        return video && (
+          <li key={key}>Also said in <a href={momentLink(video, also.start)}>{titleOf(video)}, {clock(also.start)}</a></li>
+        );
+      })}
+    </ul>
+  );
 }
 
 interface Props {
@@ -72,6 +126,9 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
   }, [job.id, onError]);
 
   const blocks = useMemo(() => (transcript ? paragraphs(transcript.segments) : []), [transcript]);
+  const { repeats, refresh } = useRepeats(job.id, onError);
+  const [marked, setMarked] = useState(fadeRepeats);
+  const heard = useMemo(() => placeRepeats(blocks.map((b) => b.text), (marked && repeats?.repeats) || []), [blocks, repeats, marked]);
   const words = useMemo(() => transcript?.text.split(/\s+/).filter(Boolean).length ?? 0, [transcript]);
   const needle = query.trim();
 
@@ -104,9 +161,17 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
   const [block, line] = [spoken?.block ?? -1, spoken?.line ?? -1];
   useEffect(() => {
     const part = blocks[block]?.lines[line];
-    markSpoken(body.current?.children[block]?.querySelector("p") ?? null, part?.from, part?.to);
-    return () => markSpoken(null);
+    const paragraph = body.current?.children[block]?.querySelector("p");
+    highlight("spoken", [paragraph && part ? rangeIn(paragraph, part.from, part.to) : null]);
+    return () => highlight("spoken", []);
   }, [blocks, block, line, content]);
+  useEffect(() => {
+    highlight("heard", heard.flatMap((parts, i) => {
+      const paragraph = body.current?.children[i]?.querySelector("p");
+      return paragraph ? parts.map(({ from, to }) => rangeIn(paragraph, from, to)) : [];
+    }));
+    return () => highlight("heard", []);
+  }, [heard, content]);
 
   // Opened from a search: go to the line, and let the video start there
   useEffect(() => {
@@ -187,6 +252,10 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
         </div>
         <h1 className="title">{titleOf(job)}</h1>
         <p className="under">{facts ?? "Opening the text"}</p>
+        {transcript && repeats && (
+          <WhatsNew found={repeats} length={last?.end ?? 0} marked={marked} onMark={(on) => { fadeRepeats = on; setMarked(on); }}
+            onDownload={() => void api.downloadSearchModel().then(refresh, onError)} />
+        )}
       </header>
       {transcript && (
         <>
@@ -221,6 +290,7 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
                   <button className="at" onClick={() => playFrom(start)} aria-label={`Play from ${clock(start)}`}>{clock(start)}</button>
                 ) : <span className="at">{clock(start)}</span>}
                 <p dir="auto">{content[i]}</p>
+                {repeats && heard[i]?.length ? <Also parts={heard[i]} videos={repeats.videos} /> : null}
               </li>
             ))}
           </ol>

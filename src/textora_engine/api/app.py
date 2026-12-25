@@ -64,7 +64,7 @@ from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
 from textora_engine.ask import AnswerModelState, AskService
-from textora_engine.search import SearchIndexer, SearchModelState, SearchService
+from textora_engine.search import RepeatFinder, SearchIndexer, SearchModelState, SearchService
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.security.auth import (
     Actor,
@@ -217,6 +217,7 @@ def create_app(
     dataset_dir = Path(getattr(storage, "root_dir", "./output")).resolve()
     indexer = search_indexer or SearchIndexer(db)
     search = SearchService(db, indexer)
+    repeats = RepeatFinder(db, indexer)
     ask = ask_service or AskService(search)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / ".platform" / "uploads", limiter.limits.max_file_size_bytes)
@@ -625,6 +626,25 @@ def create_app(
             raise HTTPException(status_code=409, detail="Run on the server: textora-engine models download search")
         indexer.request_model()
         return {"model": indexer.model_state.value}
+
+    @app.get("/v1/jobs/{job_id}/repeats", tags=["Search"])
+    def find_repeats(job_id: str, actor: Actor = Depends(require("read:jobs"))):
+        """
+        Find the sentences of a video that were also said in your other videos. The rest is likely new.
+        "from" and "to" count the characters of the text without its spaces. "ready" is false until the video
+        is compared, and "waiting" counts the other videos that are not compared yet.
+        """
+        get_own_job(job_id, actor)
+        if not indexer.running:
+            indexer.update()
+        found = repeats.find(actor.org_id, job_id)
+        others = dict.fromkeys(r["also"]["job_id"] for r in found["repeats"])
+        return {
+            **found,
+            "model": indexer.model_state.value,
+            "can_download": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            "videos": [describe_job(get_own_job(other, actor)) for other in others],
+        }
 
     # 6. Questions. Not async, because the answer is written by a model on this computer
     @app.post("/v1/ask", tags=["Ask"])

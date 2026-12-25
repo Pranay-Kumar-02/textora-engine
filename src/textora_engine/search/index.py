@@ -2,6 +2,7 @@
 Keeps the search index up to date with the finished videos.
 """
 
+from dataclasses import astuple
 from datetime import datetime, timezone
 from enum import Enum
 import json
@@ -14,7 +15,7 @@ from typing import Any, Callable, Dict, Optional
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.domain.entities import ArtifactType, JobState
 from textora_engine.search import embedder
-from textora_engine.search.text import SHARED_WORDS, build_passages, split_words
+from textora_engine.search.text import SHARED_WORDS, build_passages, split_lines, split_statements, split_words
 
 logger = logging.getLogger("textora_engine.search")
 
@@ -117,7 +118,7 @@ class SearchIndexer:
             except Exception as e:
                 logger.warning(str(e))
                 self.model_state = SearchModelState.FAILED
-        while not self._stop_event.is_set() and self._embed_batch():
+        while not self._stop_event.is_set() and (self._embed_batch() or self._embed_statements()):
             # A video that finished meanwhile should be found by its words right away
             self.index_words()
 
@@ -206,6 +207,46 @@ class SearchIndexer:
                 )
         except sqlite3.IntegrityError:
             logger.info("A video was deleted while its search vectors were made")
+        return True
+
+    def _embed_statements(self) -> bool:
+        """Add the sentences of one video with their vectors. Returns False when there is nothing left to do."""
+        if self.model_state != SearchModelState.READY:
+            return False
+        video = self.db.fetchone(
+            """
+            SELECT v.id, v.duration FROM search_videos v LEFT JOIN search_statements s ON s.video_id = v.id
+            WHERE s.model IS NOT ? ORDER BY v.id LIMIT 1
+            """,
+            (embedder.MODEL_ID,),
+        )
+        model = self.model() if video else None
+        if model is None:
+            return False
+        import numpy as np
+
+        rows = self.db.fetchall("SELECT text, lines_json FROM search_passages WHERE video_id = ? ORDER BY id", (video["id"],))
+        lines = [line for r in rows for line in split_lines(r["text"], json.loads(r["lines_json"]))]
+        statements = split_statements(lines, video["duration"])
+        vectors: Any = [None] * len(statements)
+        # Texts of similar length together, because a batch takes as long as its longest text
+        order = sorted(range(len(statements)), key=lambda i: len(statements[i].text))
+        for at in range(0, len(order), EMBED_BATCH):
+            if self._stop_event.is_set():
+                return False
+            batch = order[at:at + EMBED_BATCH]
+            for i, vector in zip(batch, model.embed_passages([statements[i].text for i in batch])):
+                vectors[i] = vector
+            self.index_words()
+        # Half precision is exact enough and takes half the space
+        data = np.stack(vectors).astype("<f2").tobytes() if vectors else b""
+        try:
+            self.db.execute(
+                "INSERT OR REPLACE INTO search_statements (video_id, model, statements_json, vectors) VALUES (?, ?, ?, ?)",
+                (video["id"], embedder.MODEL_ID, json.dumps([astuple(s) for s in statements], ensure_ascii=False), data),
+            )
+        except sqlite3.IntegrityError:
+            logger.info("A video was deleted while its sentences were read")
         return True
 
     def progress(self, org_id: str) -> Dict[str, int]:

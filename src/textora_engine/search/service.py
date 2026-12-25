@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.search import embedder
 from textora_engine.search.index import SearchIndexer
-from textora_engine.search.text import Phrase, parse_query, split_words
+from textora_engine.search.text import Phrase, parse_query, split_lines, split_words
 
 # A very common word in a large library would otherwise take seconds
 MAX_CANDIDATES = 20_000
@@ -181,7 +181,7 @@ class SearchService:
                 continue
             if i not in passage_ids and (i - 1 not in rows or rows[i - 1]["video_id"] != row["video_id"]):
                 continue
-            lines = _lines(row["text"], json.loads(row["lines_json"]))
+            lines = split_lines(row["text"], json.loads(row["lines_json"]))
             rank = passage_ids.index(i) if i in passage_ids else len(passage_ids)
             last = excerpts[-1] if excerpts else None
             if last and last["job_id"] == row["job_id"] and last["last_id"] == i - 1:
@@ -285,12 +285,6 @@ class SearchService:
             vectors = np.frombuffer(b"".join(r["vector"] for r in rows), dtype="<f4").reshape(len(rows), -1 if rows else 0)
             self._vectors[org_id] = (version, ids, vectors)
             return ids, vectors
-
-
-def _lines(text: str, offsets: List[List[float]]) -> List[Tuple[float, str]]:
-    """Split a passage back into its spoken lines, as (seconds, text)."""
-    ends = [int(offset) for _, offset in offsets[1:]] + [len(text)]
-    return [(start, text[int(offset):end].strip()) for (start, offset), end in zip(offsets, ends)]
 
 
 def _snippet(text: str, spans: List[Tuple[int, int]]) -> List[Dict[str, Any]]:

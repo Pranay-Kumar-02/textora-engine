@@ -319,7 +319,7 @@ Example Output:
 
 ## CLI Reference
 
-Textora Engine exposes 13 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
+Textora Engine exposes 14 CLI commands, and the groups `keys` and `models`, under `textora-engine` (or the alias `textora`).
 
 ```bash
 textora-engine [COMMAND] [OPTIONS]
@@ -339,6 +339,7 @@ textora-engine [COMMAND] [OPTIONS]
 | `version` | Create or list immutable dataset release snapshots. | `action` (`create`/`list`), `--version-tag` | `textora-engine version create ./data --version-tag v1.0.0` |
 | `search` | Find where something was said in all videos processed by the server. | `--meaning`, `--limit`, `-o` | `textora-engine search "next hop" -o ./output` |
 | `ask` | Answer a question from what was said in the videos, with the moments. | `-o` | `textora-engine ask "why is the next hop important?" -o ./output` |
+| `learning-path` | Show in which order to watch the videos, and why. | `-o` | `textora-engine learning-path -o ./output` |
 | `serve` | Launch the Textora Engine HTTP REST API server. | `--host`, `--port`, `--output`, `--db-path` | `textora-engine serve --port 8000` |
 
 ### Key CLI Examples
@@ -407,6 +408,15 @@ Videos from before this feature are added when the server starts.
 When you open a video, **What's new here** shows which sentences your other videos also say, even in other words. It can fade them, so that the parts that are likely new stand out, and links each one to the moment in the other video.
 
 It uses the same free model as search by meaning and works offline. It only compares, so it can be wrong: of 43 sentences it marked in five real videos, about 8 in 10 were true repeats when checked by reading. It marks only close matches, so it also misses some.
+
+### Learning Path
+
+**Learning path** puts your videos in the order to watch them and says why. It needs no model and no download.
+
+- Videos of a series are ordered by the numbers in their titles, such as "Chapter 3", "Part 2", "#7" or "S01E04". Numbers that are missing from your library are pointed out.
+- Other videos are ordered by what the speaker says, such as "in the last video we built a small network". This works only in English, and only when the speaker uses words of the other video's title.
+
+Each reason is a quote that opens at its moment. Videos without such a sign are listed separately instead of being put in a guessed order. References can be misread: in four courses with a known order (57 videos, with the numbers taken out of the titles), 18 of 19 links pointed the right way. The rules were adjusted on these same courses, so expect somewhat less on others.
 
 ### Ask Your Videos
 
@@ -477,6 +487,7 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 - `GET /v1/search?q=next+hop`: Find the videos in which these words are said, with their moments (`limit`, `offset`). Add `job_id` for all moments of one video.
 - `GET /v1/search?q=lost+data&mode=meaning`: Find moments that say something similar, closest first.
 - `GET /v1/jobs/{job_id}/repeats`: Find the sentences of a video that your other videos also say, each with its moment there.
+- `GET /v1/learning-path`: Your videos in the order to watch them, with the quotes that say why, and the videos for which no order was found.
 - `GET /v1/search/status`: How much of the text can be searched, and whether the model for search by meaning is ready.
 - `POST /v1/search/model`: Download that model in the background.
 
@@ -569,7 +580,13 @@ try:
     for repeat in client.jobs.repeats(job_id)["repeats"]:
         print(repeat["start"], repeat["text"], repeat["also"]["start"])
 
-    # 6. Ask a question. Each sentence of the answer has its video and its second
+    # 6. List the videos in the order to watch them
+    path = client.learning_path()
+    titles = {video["id"]: video["metadata"].get("title") for video in path["videos"]}
+    for series in path["paths"]:
+        print(series["name"], [titles[video["job_id"]] for video in series["videos"]])
+
+    # 7. Ask a question. Each sentence of the answer has its video and its second
     for sentence in client.ask("Why is the next hop important?")["sentences"]:
         print(sentence["text"], sentence["job"]["id"], sentence["start"])
 

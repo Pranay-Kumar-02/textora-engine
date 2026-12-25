@@ -8,6 +8,7 @@ export function Library({ jobs, canSubmit }: { jobs: Job[]; canSubmit: boolean }
     <section className="library" aria-labelledby="library-title">
       <div className="library-top">
         <h2 id="library-title">Your videos</h2>
+        {jobs.filter((job) => job.state === "COMPLETED").length > 1 && <a className="button plain" href="#/path">Learning path</a>}
         {jobs.some((job) => job.state === "COMPLETED") && (
           <form role="search" className="joined" onSubmit={(e) => { e.preventDefault(); location.hash = `/search/${encodeURIComponent(query.trim())}`; }}>
             <input type="search" maxLength={200} aria-label="Search everything said in your videos" placeholder="Search everything said" value={query} onChange={(e) => setQuery(e.target.value)} />

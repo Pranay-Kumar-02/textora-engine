@@ -146,6 +146,10 @@ class TextoraClient:
         self.jobs = JobsResource(self)
         self.datasets = DatasetsResource(self)
 
+    def learning_path(self) -> Dict[str, Any]:
+        """Return your videos in the order to watch them, with the reasons, and those for which no order was found."""
+        return self._request("GET", "/v1/learning-path")
+
     def health(self) -> Dict[str, Any]:
         return self._request("GET", "/v1/health")
 

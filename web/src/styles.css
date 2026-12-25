@@ -135,6 +135,18 @@ label { font-size: 0.9375rem; color: var(--soft); }
 button.at { padding-inline: 0; border: 0; background: none; text-align: left; text-decoration: underline; cursor: pointer; }
 a.at:hover, button.at:hover { color: var(--lamp); }
 ::highlight(spoken) { color: var(--lamp); }
+::highlight(heard) { color: #8b9898; }
+.text .also { grid-column: 2; margin-top: -1rem; }
+.text .also li { display: block; padding: 0.25rem 0; color: var(--soft); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.also a { text-underline-offset: 0.25em; }
+.also a:hover { color: var(--lamp); }
+.news { max-width: 42rem; margin-top: 2rem; }
+.news h2 { font-size: 1.1875rem; }
+.news p { margin-top: 0.5rem; }
+.news .button { margin-top: 1rem; }
+/* The length of the video. What was said before is dark */
+.fresh { position: relative; height: 0.5rem; margin-top: 1rem; border-radius: 2px; background: var(--lamp); overflow: hidden; }
+.fresh span { position: absolute; top: 0; bottom: 0; background: var(--raised); }
 .top { display: flex; align-items: center; justify-content: space-between; }
 .top .back { margin-bottom: 0; }
 .top-actions { display: flex; align-items: center; gap: 1.5rem; }
@@ -219,6 +231,7 @@ mark.current { background: var(--lamp); color: var(--ink); }
   .take .button:first-child { grid-column: 1 / -1; }
   .text li { grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
   .text p { font-size: 1.1875rem; }
+  .text .also { grid-column: 1; margin-top: 0; }
   .at { padding-top: 0; }
 }
 

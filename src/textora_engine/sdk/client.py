@@ -48,6 +48,10 @@ class ProjectsResource(_BaseResource):
 
 
 class JobsResource(_BaseResource):
+    def repeats(self, job_id: str) -> Dict[str, Any]:
+        """Find the sentences of a video that were also said in your other videos. The rest is likely new."""
+        return self.client._request("GET", f"/v1/jobs/{job_id}/repeats")
+
     def create(
         self,
         source_uri: str,

@@ -71,6 +71,29 @@ export interface SearchStatus {
 
 type ModelState = SearchStatus["model"];
 
+/** A sentence that was also said in another video. */
+export interface Repeat {
+  start: number;
+  end: number;
+  /** Its place in the text of the video, in characters that are not spaces. */
+  from: number;
+  to: number;
+  text: string;
+  also: { job_id: string; start: number; text: string };
+}
+
+export interface Repeats {
+  model: ModelState;
+  can_download: boolean;
+  ready: boolean;
+  compared: number;
+  /** Other videos that are not compared yet. */
+  waiting: number;
+  sentences: number;
+  repeats: Repeat[];
+  videos: Job[];
+}
+
 export interface AskStatus extends Omit<SearchStatus, "model"> {
   model: ModelState;
   search_model: ModelState;
@@ -153,6 +176,7 @@ export const api = {
     get<SearchResult>(`/v1/search?${new URLSearchParams({ q: query, ...Object.fromEntries(Object.entries(options).map(([k, v]) => [k, String(v)])) })}`, signal),
   searchMeaning: async (query: string, signal?: AbortSignal) =>
     (await get<{ moments: (Moment & { job: Job })[] }>(`/v1/search?${new URLSearchParams({ q: query, mode: "meaning" })}`, signal)).moments,
+  repeats: (jobId: string) => get<Repeats>(`/v1/jobs/${jobId}/repeats`),
   searchStatus: () => get<SearchStatus>("/v1/search/status"),
   downloadSearchModel: () => request("/v1/search/model", { method: "POST" }),
 

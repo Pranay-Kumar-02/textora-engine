@@ -20,6 +20,14 @@ PASSAGE_CHARACTERS = 280
 MAX_PASSAGE_CHARACTERS = 420
 SHARED_WORDS = 12
 
+SENTENCE_END = re.compile(r"[.!?…।؟]+[\"'”’)\]]*(?=\s|$)|[。！？]+[”’」』）]*")
+# Captions often have no punctuation. Their text is then cut after a line, once it is this long
+UNPUNCTUATED_CHARACTERS = 140
+MAX_CHARACTERS = 400
+# "Thank you very much." is said everywhere and says nothing
+MIN_WORDS = 6
+MIN_UNSPACED_CHARACTERS = 12
+
 
 @dataclass(frozen=True)
 class Word:
@@ -122,3 +130,59 @@ def build_passages(segments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         length = len(passage["text"])
         open_passage = not ((ended and length >= PASSAGE_CHARACTERS) or length >= MAX_PASSAGE_CHARACTERS)
     return passages
+
+
+def split_lines(text: str, offsets: List[List[float]]) -> List[Tuple[float, str]]:
+    """Split a passage back into its spoken lines, as (seconds, text)."""
+    ends = [int(offset) for _, offset in offsets[1:]] + [len(text)]
+    return [(start, text[int(offset):end].strip()) for (start, offset), end in zip(offsets, ends)]
+
+
+@dataclass(frozen=True)
+class Statement:
+    start: float
+    end: float
+    first: int
+    last: int
+    text: str
+
+
+def split_statements(lines: Sequence[Tuple[float, str]], duration: float) -> List[Statement]:
+    """Split the spoken lines of a video, as (seconds, text), into the sentences that are worth comparing."""
+    text = " ".join(line for _, line in lines)
+    punctuated = len(SENTENCE_END.findall(text)) * MAX_CHARACTERS >= len(text)
+    limit = MAX_CHARACTERS if punctuated else UNPUNCTUATED_CHARACTERS
+
+    found: List[Statement] = []
+    parts: List[str] = []
+    begin, first, position = 0.0, 0, 0
+
+    def close(end: float) -> None:
+        statement = " ".join(parts)
+        if _is_worth_comparing(statement):
+            found.append(Statement(round(begin, 2), round(max(begin, end), 2), first, position, statement))
+        parts.clear()
+
+    for i, (start, line) in enumerate(lines):
+        following = lines[i + 1][0] if i + 1 < len(lines) else max(duration, start)
+        cuts = [m.end() for m in SENTENCE_END.finditer(line)]
+        for at, cut in zip([0, *cuts], [*cuts, len(line)]):
+            piece = line[at:cut].strip()
+            if not piece:
+                continue
+            if not parts:
+                # Most sentences begin somewhere inside a line
+                begin, first = start + (following - start) * at / len(line), position
+            parts.append(piece)
+            position += sum(not c.isspace() for c in piece)
+            if cut in cuts:
+                close(start + (following - start) * cut / len(line))
+        if parts and sum(map(len, parts)) >= limit:
+            close(following)
+    if parts:
+        close(duration)
+    return found
+
+
+def _is_worth_comparing(text: str) -> bool:
+    return len(text.split()) >= MIN_WORDS or len(UNSPACED.findall(text)) >= MIN_UNSPACED_CHARACTERS

@@ -1,0 +1,165 @@
+{
+  "source_id": "how_networks_move_information",
+  "source_type": "LOCAL_FILE",
+  "uri": "How networks move information.mp4",
+  "title": "How networks move information",
+  "transcript_source": "LOCAL_STT",
+  "language": "en",
+  "text": "Welcome to this short talk about how computer networks move information around the world. When you open a web page, your computer breaks the request into small pieces called packets. Each packet carries the address of the machine it wants to reach. Rooters along the way read that address and choose the next step of the journey. No single router knows the whole path. It only knows which neighbor is closer to the destination. This simple idea is what allows the internet to grow. If one road is closed, the packets take another. Sometimes packets arrive in the wrong order, and sometimes they do not arrive at all. The receiving computer checks the numbers on each packet, puts them in order, and asks again for anything that is missing. All of this happens in a fraction of a second. Now let us look at security. A packet by itself is like a postcard.\n\nAnyone who handles it can read what is written. Encryption puts the postcard inside a sealed envelope. The Rooters can still see the address, but they cannot read the message. That is why the small lock in your browser matters. It tells you that the envelope is sealed, and that you are talking to the right machine. Finally, remember that every large system is made of small, simple parts. Understand the parts, and the whole system becomes much easier to understand. Thank you for listening.",
+  "segments": [
+    {
+      "start": 0.0,
+      "end": 4.56,
+      "duration": 4.56,
+      "text": "Welcome to this short talk about how computer networks move information around the world.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 5.44,
+      "end": 10.96,
+      "duration": 5.52,
+      "text": "When you open a web page, your computer breaks the request into small pieces called packets.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 11.76,
+      "end": 15.04,
+      "duration": 3.28,
+      "text": "Each packet carries the address of the machine it wants to reach.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 15.92,
+      "end": 19.68,
+      "duration": 3.76,
+      "text": "Rooters along the way read that address and choose the next step of the journey.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 20.56,
+      "end": 22.56,
+      "duration": 2.0,
+      "text": "No single router knows the whole path.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 23.44,
+      "end": 26.48,
+      "duration": 3.04,
+      "text": "It only knows which neighbor is closer to the destination.",
+      "confidence": 0.9191863300060665
+    },
+    {
+      "start": 27.36,
+      "end": 30.16,
+      "duration": 2.8,
+      "text": "This simple idea is what allows the internet to grow.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 30.96,
+      "end": 34.08,
+      "duration": 3.12,
+      "text": "If one road is closed, the packets take another.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 34.96,
+      "end": 39.92,
+      "duration": 4.96,
+      "text": "Sometimes packets arrive in the wrong order, and sometimes they do not arrive at all.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 40.8,
+      "end": 45.44,
+      "duration": 4.64,
+      "text": "The receiving computer checks the numbers on each packet, puts them in order,",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 45.44,
+      "end": 47.68,
+      "duration": 2.24,
+      "text": "and asks again for anything that is missing.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 48.56,
+      "end": 50.88,
+      "duration": 2.32,
+      "text": "All of this happens in a fraction of a second.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 51.76,
+      "end": 53.44,
+      "duration": 1.68,
+      "text": "Now let us look at security.",
+      "confidence": 0.9392059978665578
+    },
+    {
+      "start": 54.32,
+      "end": 56.72,
+      "duration": 2.4,
+      "text": "A packet by itself is like a postcard.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 57.52,
+      "end": 59.84,
+      "duration": 2.32,
+      "text": "Anyone who handles it can read what is written.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 60.72,
+      "end": 63.76,
+      "duration": 3.04,
+      "text": "Encryption puts the postcard inside a sealed envelope.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 64.64,
+      "end": 68.48,
+      "duration": 3.84,
+      "text": "The Rooters can still see the address, but they cannot read the message.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 69.36,
+      "end": 71.92,
+      "duration": 2.56,
+      "text": "That is why the small lock in your browser matters.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 72.88,
+      "end": 77.44,
+      "duration": 4.56,
+      "text": "It tells you that the envelope is sealed, and that you are talking to the right machine.",
+      "confidence": 0.9150678300762258
+    },
+    {
+      "start": 78.4,
+      "end": 83.28,
+      "duration": 4.88,
+      "text": "Finally, remember that every large system is made of small, simple parts.",
+      "confidence": 0.8744898348635901
+    },
+    {
+      "start": 84.24,
+      "end": 88.72,
+      "duration": 4.48,
+      "text": "Understand the parts, and the whole system becomes much easier to understand.",
+      "confidence": 0.8744898348635901
+    },
+    {
+      "start": 89.68,
+      "end": 91.68,
+      "duration": 2.0,
+      "text": "Thank you for listening.",
+      "confidence": 0.8744898348635901
+    }
+  ]
+}

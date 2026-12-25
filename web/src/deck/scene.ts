@@ -13,7 +13,38 @@ export interface DeckState {
   progress: number | null;
 }
 
+/** Where the camera looks, and how far the tape is, when a page directs the machine itself. */
+export interface Shot {
+  /** The point of the machine in the middle of the picture */
+  x: number;
+  y: number;
+  /** 1 fits the whole machine */
+  zoom: number;
+  yaw: number;
+  pitch: number;
+  /** Moves the picture, as a share of the canvas: 0.2 is to the right, or down */
+  shiftX: number;
+  shiftY: number;
+  share: number;
+}
+
+export interface PrintedLine {
+  time: string;
+  text: string;
+}
+
+export interface DeckOptions {
+  still: boolean;
+  onReady: () => void;
+  /** Lines to print on a strip of paper that comes out of the case as the tape is played */
+  paper?: PrintedLine[];
+  /** Starts with this shot instead of the default view. Change it with direct() */
+  shot?: Shot;
+}
+
 export interface Deck {
+  /** Show this shot in the next frame. */
+  direct(shot: Shot): void;
   set(state: DeckState): void;
   setVisible(visible: boolean): void;
   point(x: number, y: number): void;
@@ -30,6 +61,9 @@ const GUIDE = { x: 1.62, y: -0.72, r: 0.09 };
 const TAPE_Z = 0.565;
 const TAPE_WIDTH = 0.11;
 const NEEDLE_SWING = 0.82;
+/** How far the tape runs from start to end when a page moves it. */
+const TAPE_LENGTH = 34;
+const PAPER = { width: 2.5, length: 3.7, bottom: 1.9, z: 0.02 };
 
 /** The radius of wound tape: its area, not its radius, grows evenly with the length of tape. */
 const packRadius = (share: number) => Math.sqrt(EMPTY ** 2 + (FULL ** 2 - EMPTY ** 2) * share);
@@ -122,6 +156,39 @@ const meterFace = () =>
     c.fillText("% done", 512, 300);
   });
 
+/** The transcript as it is printed, with the first line at the top. */
+const printedPaper = (lines: PrintedLine[]) =>
+  canvasTexture(1536, Math.round((1536 * PAPER.length) / PAPER.width), (c) => {
+    const { width, height } = c.canvas;
+    c.fillStyle = "#eef0ec";
+    c.fillRect(0, 0, width, height);
+    // Fibres, so that the paper is not a flat colour up close
+    for (let i = 0; i < 9000; i++) {
+      c.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,.35)" : "rgba(120,125,115,.07)";
+      c.fillRect(Math.random() * width, Math.random() * height, 1 + Math.random() * 7, 1);
+    }
+    const [left, right, size, leading] = [290, width - 110, 52, 74];
+    let y = 170;
+    for (const { time, text } of lines) {
+      c.fillStyle = "#6a6f69";
+      c.font = "500 38px 'Archivo Variable', sans-serif";
+      c.fillText(time, 110, y);
+      c.fillStyle = "#1c2224";
+      c.font = `400 ${size}px 'Source Serif 4 Variable', serif`;
+      let row = "";
+      for (const word of text.split(" ")) {
+        if (row && c.measureText(`${row} ${word}`).width > right - left) {
+          c.fillText(row, left, y);
+          y += leading;
+          row = word;
+        } else row = row ? `${row} ${word}` : word;
+      }
+      c.fillText(row, left, y);
+      y += leading + 34;
+      if (y > height - 60) break;
+    }
+  });
+
 function flangeGeometry(): THREE.ExtrudeGeometry {
   const shape = new THREE.Shape().absarc(0, 0, 1, 0, Math.PI * 2, false);
   for (let i = 0; i < 3; i++) {
@@ -139,7 +206,7 @@ function flangeGeometry(): THREE.ExtrudeGeometry {
   });
 }
 
-export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: () => void): Deck {
+export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, shot: firstShot }: DeckOptions): Deck {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -296,6 +363,41 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
   const lampMaterial = new THREE.MeshStandardMaterial({ color: "#6b5834", emissive: LAMP, emissiveIntensity: 0, roughness: 0.35 });
   add(machine, new RoundedBoxGeometry(0.16, 0.035, 0.02, 3, 0.008), lampMaterial, 0.42, -1.045, 0.44);
 
+  // Paper: it rises out of a slot on top of the case, and bends back a little under its own weight
+  const PAPER_ROWS = 48;
+  const paperGeometry = paper ? new THREE.PlaneGeometry(PAPER.width, 1, 1, PAPER_ROWS) : null;
+  if (paper && paperGeometry) {
+    add(machine, new RoundedBoxGeometry(PAPER.width + 0.34, 0.12, 0.34, 4, 0.03), darkMetal, 0, 1.86, PAPER.z);
+    add(machine, new RoundedBoxGeometry(PAPER.width + 0.12, 0.05, 0.03, 3, 0.008), aluminium, 0, 1.94, PAPER.z + 0.07);
+    const sheet = new THREE.MeshStandardMaterial({ map: printedPaper(paper), roughness: 0.92, side: THREE.DoubleSide });
+    add(machine, paperGeometry, sheet).frustumCulled = false;
+    Object.assign(key.shadow.camera, { top: 6.2, bottom: -5, left: -5, right: 7, far: 20 });
+  }
+
+  function feedPaper(share: number): void {
+    if (!paperGeometry) return;
+    const position = paperGeometry.getAttribute("position") as THREE.BufferAttribute;
+    const uv = paperGeometry.getAttribute("uv") as THREE.BufferAttribute;
+    const out = 0.12 + (PAPER.length - 0.12) * share;
+    let [y, z] = [PAPER.bottom, PAPER.z];
+    // Rows of a plane start at the top, and the paper is built from the slot upwards
+    for (let i = PAPER_ROWS; i >= 0; i--) {
+      const from = 1 - i / PAPER_ROWS;
+      const lean = -0.05 - 0.42 * (from * out / PAPER.length) ** 2;
+      if (i < PAPER_ROWS) {
+        y += (Math.cos(lean) * out) / PAPER_ROWS;
+        z += (Math.sin(lean) * out) / PAPER_ROWS;
+      }
+      for (const side of [0, 1]) {
+        const index = i * 2 + side;
+        position.setXYZ(index, (side - 0.5) * PAPER.width, y, z);
+        uv.setXY(index, side, 1 - ((1 - from) * out) / PAPER.length);
+      }
+    }
+    position.needsUpdate = uv.needsUpdate = true;
+    paperGeometry.computeVertexNormals();
+  }
+
   // Contact with the surface it stands on
   const floorMaterial = new THREE.ShadowMaterial({ opacity: 0.3 });
   const floor = add(scene, new THREE.PlaneGeometry(14, 14).rotateX(-Math.PI / 2), floorMaterial, 0, -1.86, 0);
@@ -307,6 +409,11 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
   let ready = false;
   let visible = true;
   let last: DeckState | null = null;
+  let shot = firstShot ?? null;
+  let wound = 0;
+  let fit = 9;
+  const size = { width: 1, height: 1 };
+  const target = new THREE.Vector3();
   const touch = () => { dirty = true; };
 
   function set(state: DeckState): void {
@@ -320,14 +427,26 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
     gsap.to(keys[0]!.position, { z: state.running ? 0.45 : 0.48, duration: still ? 0 : 0.18, onUpdate: touch, onComplete: touch });
   }
 
+  function aim({ x, y, zoom: wanted, shiftX, shiftY }: Shot): void {
+    // Next to words there is less room for the machine, so it is smaller in a squarer window
+    const zoom = shiftX ? wanted * Math.min(1, size.width / size.height / 1.6) : wanted;
+    machine.updateMatrixWorld();
+    target.set(x, y, 0.4).applyMatrix4(machine.matrixWorld);
+    camera.position.set(target.x, target.y + 0.8 / zoom, target.z + fit / zoom);
+    camera.lookAt(target);
+    camera.setViewOffset(size.width, size.height, -shiftX * size.width, -shiftY * size.height, size.width, size.height);
+  }
+
   function tick(_time: number, deltaMs: number): void {
     if (!ready || !visible || document.hidden) return;
     if (!dirty && shown.speed < 0.001) return;
     dirty = false;
+    if (shot) shown.share = shown.needle = shot.share;
     const delta = Math.min(deltaMs, 50) / 1000;
     const [left, right] = [packRadius(1 - shown.share), packRadius(shown.share)];
     // Tape moves at one speed everywhere, so a fuller reel turns more slowly
-    const travel = shown.speed * delta * 1.15;
+    const travel = shown.speed * delta * 1.15 + (shown.share - wound) * (shot ? TAPE_LENGTH : 0);
+    wound = shown.share;
     reels[0]!.reel.rotation.z += travel / left;
     reels[1]!.reel.rotation.z += travel / right;
     guides[0]!.rotation.z += travel / GUIDE.r;
@@ -342,7 +461,12 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
     lampMaterial.emissiveIntensity = shown.lamp * 2.4;
     key.intensity = 2.6 * shown.light;
     scene.environmentIntensity = 0.85 * shown.light;
-    machine.rotation.set(-0.1 + shown.y * 0.05, shown.yaw + shown.x * 0.09, 0);
+    if (shot) {
+      const near = Math.max(0, 1.6 - shot.zoom);
+      machine.rotation.set(shot.pitch + shown.y * 0.04 * near, shot.yaw + (shown.yaw + 0.36) + shown.x * 0.09 * near, 0);
+      feedPaper(shot.share);
+      aim(shot);
+    } else machine.rotation.set(-0.1 + shown.y * 0.05, shown.yaw + shown.x * 0.09, 0);
     renderer.render(scene, camera);
   }
 
@@ -356,9 +480,9 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
     if (color) texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
   };
-  walnut.map = wood("/deck/walnut_diff.jpg", true);
-  walnut.roughnessMap = wood("/deck/walnut_rough.jpg", false);
-  new HDRLoader(manager).load("/deck/studio_small_09_1k.hdr", (texture) => {
+  walnut.map = wood(`${import.meta.env.BASE_URL}deck/walnut_diff.jpg`, true);
+  walnut.roughnessMap = wood(`${import.meta.env.BASE_URL}deck/walnut_rough.jpg`, false);
+  new HDRLoader(manager).load(`${import.meta.env.BASE_URL}deck/studio_small_09_1k.hdr`, (texture) => {
     texture.mapping = THREE.EquirectangularReflectionMapping;
     environment = texture;
     scene.environment = texture;
@@ -375,6 +499,10 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
 
   return {
     set,
+    direct(next) {
+      shot = next;
+      touch();
+    },
     setVisible(next) {
       visible = next;
       touch();
@@ -389,6 +517,8 @@ export function createDeck(canvas: HTMLCanvasElement, still: boolean, onReady: (
       // Far enough away to fit the whole machine in the shape of the canvas
       const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       const distance = Math.max(2.25 / half, 2.75 / (half * camera.aspect));
+      fit = distance;
+      Object.assign(size, { width, height });
       camera.position.set(0, 0.75, distance + 0.5);
       camera.lookAt(0, -0.05, 0);
       camera.updateProjectionMatrix();

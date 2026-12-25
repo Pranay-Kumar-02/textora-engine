@@ -96,3 +96,7 @@ tf_e2e_*/
 # Web app
 node_modules/
 /src/textora_engine/web/static/
+/web/dist-site/
+
+# The example on the website
+!/web/site/sample/*

@@ -17,7 +17,7 @@ export function DeckView({ running, progress }: DeckState) {
     import("./scene")
       .then(({ createDeck }) => {
         if (gone) return;
-        const scene = createDeck(element, reducedMotion(), () => setReady(true));
+        const scene = createDeck(element, { still: reducedMotion(), onReady: () => setReady(true) });
         deck.current = scene;
         scene.set(state.current);
         const box = element.parentElement!;

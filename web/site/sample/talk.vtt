@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.560
+Welcome to this short talk about how computer networks move information around the world.
+
+00:00:05.440 --> 00:00:10.960
+When you open a web page, your computer breaks the request into small pieces called packets.
+
+00:00:11.760 --> 00:00:15.040
+Each packet carries the address of the machine it wants to reach.
+
+00:00:15.920 --> 00:00:19.680
+Rooters along the way read that address and choose the next step of the journey.
+
+00:00:20.560 --> 00:00:22.560
+No single router knows the whole path.
+
+00:00:23.440 --> 00:00:26.480
+It only knows which neighbor is closer to the destination.
+
+00:00:27.360 --> 00:00:30.160
+This simple idea is what allows the internet to grow.
+
+00:00:30.960 --> 00:00:34.080
+If one road is closed, the packets take another.
+
+00:00:34.960 --> 00:00:39.920
+Sometimes packets arrive in the wrong order, and sometimes they do not arrive at all.
+
+00:00:40.800 --> 00:00:45.440
+The receiving computer checks the numbers on each packet, puts them in order,
+
+00:00:45.440 --> 00:00:47.680
+and asks again for anything that is missing.
+
+00:00:48.560 --> 00:00:50.880
+All of this happens in a fraction of a second.
+
+00:00:51.760 --> 00:00:53.440
+Now let us look at security.
+
+00:00:54.320 --> 00:00:56.720
+A packet by itself is like a postcard.
+
+00:00:57.520 --> 00:00:59.840
+Anyone who handles it can read what is written.
+
+00:01:00.720 --> 00:01:03.760
+Encryption puts the postcard inside a sealed envelope.
+
+00:01:04.640 --> 00:01:08.480
+The Rooters can still see the address, but they cannot read the message.
+
+00:01:09.360 --> 00:01:11.920
+That is why the small lock in your browser matters.
+
+00:01:12.880 --> 00:01:17.440
+It tells you that the envelope is sealed, and that you are talking to the right machine.
+
+00:01:18.400 --> 00:01:23.280
+Finally, remember that every large system is made of small, simple parts.
+
+00:01:24.240 --> 00:01:28.720
+Understand the parts, and the whole system becomes much easier to understand.
+
+00:01:29.680 --> 00:01:31.680
+Thank you for listening.

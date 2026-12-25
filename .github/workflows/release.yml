@@ -1,0 +1,59 @@
+name: Release
+
+# Push a tag such as v0.1.0 to publish that version. The steps are in CONTRIBUTING.md
+on:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: The tag, the code and the changelog must agree
+      run: |
+        grep -qx "__version__ = \"${GITHUB_REF_NAME#v}\"" src/textora_engine/__init__.py
+        grep -q "^## ${GITHUB_REF_NAME#v} " CHANGELOG.md
+
+  package:
+    needs: version
+    uses: ./.github/workflows/package.yml
+
+  release:
+    name: Publish on GitHub
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist
+    - name: Create the release with the notes of this version
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        awk -v start="## ${GITHUB_REF_NAME#v} " 'index($0, start) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+        gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Textora ${GITHUB_REF_NAME#v}" --notes-file notes.md
+
+  pypi:
+    name: Publish on PyPI
+    needs: release
+    # Off until the project is set up on PyPI as a trusted publisher, which needs no password here
+    if: vars.PUBLISH_TO_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: dist
+        path: dist
+    - uses: pypa/gh-action-pypi-publish@release/v1

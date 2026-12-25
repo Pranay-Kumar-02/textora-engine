@@ -1,0 +1,27 @@
+name: Something does not work
+description: Report a problem
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of "textora doctor"
+      description: "On Windows: py -m textora_engine doctor"
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: System and browser
+      placeholder: Windows 11, Chrome
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: A screenshot, the error text, or the link of the video. Remove private things first.

@@ -3,9 +3,10 @@ Tests for Textora Engine CLI commands using CliRunner.
 """
 
 from pathlib import Path
+import socket
 from typer.testing import CliRunner
 
-from textora_engine.cli import app
+from textora_engine.cli import _is_free, app
 
 runner = CliRunner()
 
@@ -61,3 +62,49 @@ def test_cli_doctor(tmp_path: Path):
     assert doc_res.exit_code == 0
     assert "System Diagnostics" in doc_res.stdout
     assert "Python Runtime" in doc_res.stdout
+
+
+def _app_command(monkeypatch, *options, taken=(), textora=()):
+    """Run "textora app" without a server. Returns its output, how the server was started and the pages opened."""
+    started, opened = [], []
+    monkeypatch.setattr("textora_engine.cli._is_free", lambda host, port: port not in taken)
+    monkeypatch.setattr("textora_engine.cli._is_textora", lambda address: int(address.rsplit(":")[-1]) in textora)
+    monkeypatch.setattr("textora_engine.cli._run_server", lambda host, port, output, *rest, **more: started.append((host, port, output, more["auth"])))
+    monkeypatch.setattr("textora_engine.cli.webbrowser.open", opened.append)
+    return runner.invoke(app, ["app", *options]), started, opened
+
+
+def test_app_uses_a_folder_in_the_home_folder_and_only_this_computer(monkeypatch):
+    result, started, _ = _app_command(monkeypatch)
+    assert result.exit_code == 0
+    assert started == [("127.0.0.1", 8000, Path.home() / "Textora", False)]
+
+
+def test_app_takes_the_next_port_when_another_program_uses_it(monkeypatch):
+    _, started, _ = _app_command(monkeypatch, taken=[8000, 8001])
+    assert started[0][1] == 8002
+
+
+def test_app_opens_the_one_that_is_already_running(monkeypatch):
+    result, started, opened = _app_command(monkeypatch, taken=[8000], textora=[8000])
+    assert (started, opened) == ([], ["http://127.0.0.1:8000/app/"])
+    assert "already running" in result.output
+
+
+def test_app_with_another_folder_starts_next_to_it(monkeypatch, tmp_path):
+    _, started, opened = _app_command(monkeypatch, "--output", str(tmp_path), taken=[8000], textora=[8000])
+    assert (started[0][1:3], opened) == ((8001, tmp_path), [])
+
+
+def test_app_without_a_free_port(monkeypatch):
+    result, started, _ = _app_command(monkeypatch, taken=range(8000, 8020))
+    assert (result.exit_code, started) == (1, [])
+
+
+def test_a_port_in_use_is_noticed():
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+        assert not _is_free("127.0.0.1", port)
+    assert _is_free("127.0.0.1", port)

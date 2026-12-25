@@ -4,8 +4,16 @@ Supports intuitive, single-command usage as well as specialized subcommands:
 extract, preview, stats, validate, health, report, retry, doctor.
 """
 
+import json
 from pathlib import Path
+import socket
+import sys
+import threading
+import time
 from typing import Any, Dict, List, Optional
+import urllib.request
+import webbrowser
+
 import typer
 from rich.table import Table
 
@@ -476,8 +484,69 @@ def serve_cmd(
     if not auth and host not in ("127.0.0.1", "localhost", "::1"):
         console.print("[bold red]--no-auth is only allowed on a loopback host such as 127.0.0.1.[/bold red]")
         raise typer.Exit(code=1)
+    _run_server(host, port, output_dir, db_path, worker=worker, auth=auth, media_dir=media_dir)
 
-    import uvicorn
+
+@app.command(name="app", help="Open Textora in the browser, for yourself on this computer.")
+def open_app_cmd(
+    output_dir: Optional[Path] = typer.Option(None, "--output", "-o", help="Folder for your videos and texts. Without it, the folder Textora in your home folder."),
+    port: int = typer.Option(8000, "--port", "-p", help="Port number. The next free one is used when it is taken."),
+    browser: bool = typer.Option(True, "--browser/--no-browser", help="Open the browser."),
+):
+    host = "127.0.0.1"
+    for free_port in range(port, port + 20):
+        if _is_free(host, free_port):
+            break
+        # Two servers must not work on the same folder
+        if output_dir is None and _is_textora(f"http://{host}:{free_port}"):
+            console.print(f"Textora is already running at [cyan]http://{host}:{free_port}/app/[/cyan]")
+            if browser:
+                webbrowser.open(f"http://{host}:{free_port}/app/")
+            return
+    else:
+        console.print(f"[bold red]No free port from {port} to {port + 19}.[/bold red] Choose another one with --port.")
+        raise typer.Exit(code=1)
+    _run_server(host, free_port, output_dir or Path.home() / "Textora", None, worker=True, auth=False, media_dir=None, personal=True, browser=browser)
+
+
+def _is_free(host: str, port: int) -> bool:
+    with socket.socket() as probe:
+        if sys.platform != "win32":
+            # A port that was just closed can be used again, like the server does it
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError:
+            return False
+    return True
+
+
+def _is_textora(address: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{address}/v1/health", timeout=2) as reply:
+            return json.load(reply).get("service") == "textora-engine"
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def _open_when_ready(address: str) -> None:
+    for _ in range(120):
+        if _is_textora(address):
+            webbrowser.open(f"{address}/app/")
+            return
+        time.sleep(0.25)
+
+
+def _run_server(
+    host: str, port: int, output_dir: Path, db_path: Optional[Path], *, worker: bool, auth: bool, media_dir: Optional[Path],
+    personal: bool = False, browser: bool = False,
+) -> None:
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn
+    except ImportError:
+        console.print('[bold red]This needs the app add-on.[/bold red] Run: pip install "textora-engine\\[app]"')
+        raise typer.Exit(code=1)
     from textora_engine.jobs.queue import SQLiteDurableJobQueue
     from textora_engine.jobs.worker import JobWorker
     from textora_engine.storage.backend import LocalStorageBackend
@@ -502,21 +571,22 @@ def serve_cmd(
         web_dir=web_dir if has_web_app else None,
         search_indexer=indexer,
     )
-    console.print(f"[bold green]Starting Textora Engine API[/bold green] on [cyan]http://{host}:{port}[/cyan]")
-    console.print(f"  Web app:  {f'http://{host}:{port}' if has_web_app else 'not built, see web/README.md'}")
-    console.print(f"  Database: {db.db_path}")
-    console.print(f"  Storage:  {resolved_output}")
-    console.print(f"  Worker:   {'running' if worker else 'off, submitted jobs stay queued'}")
-    if not auth:
-        console.print("  [bold yellow]Authentication is off. Use this for local development only.[/bold yellow]")
-    elif not any(not key.revoked for key in APIKeyRepository(db).list_keys()):
-        console.print("  [bold yellow]No API keys yet.[/bold yellow] Create one with: textora-engine keys create")
+    if personal:
+        console.print(f"[bold green]Textora is starting[/bold green] at [cyan]http://{host}:{port}/app/[/cyan]")
+        console.print(f"  Your videos and texts: {resolved_output}", soft_wrap=True)
+        console.print("  To stop it, press Ctrl+C or close this window.")
+        if not has_web_app:
+            console.print("  [bold yellow]The web app is not built, see web/README.md[/bold yellow]")
+    else:
+        _describe_server(host, port, db, resolved_output, has_web_app, worker, auth)
 
     job_worker = JobWorker(queue=queue, db=db, output_dir=resolved_output) if worker else None
     worker_thread = job_worker.start() if job_worker else None
     indexer_thread = indexer.start()
+    if browser and has_web_app:
+        threading.Thread(target=_open_when_ready, args=(f"http://{host}:{port}",), daemon=True).start()
     try:
-        uvicorn.run(api_app, host=host, port=port)
+        uvicorn.run(api_app, host=host, port=port, log_level="warning" if personal else None)
     finally:
         indexer.stop()
         indexer_thread.join(timeout=5)
@@ -524,6 +594,18 @@ def serve_cmd(
             # A job still running after this is picked up again once its lease expires
             job_worker.stop()
             worker_thread.join(timeout=10)
+
+
+def _describe_server(host: str, port: int, db: Any, output: Path, has_web_app: bool, worker: bool, auth: bool) -> None:
+    console.print(f"[bold green]Starting Textora Engine API[/bold green] on [cyan]http://{host}:{port}[/cyan]")
+    console.print(f"  Web app:  {f'http://{host}:{port}' if has_web_app else 'not built, see web/README.md'}")
+    console.print(f"  Database: {db.db_path}")
+    console.print(f"  Storage:  {output}")
+    console.print(f"  Worker:   {'running' if worker else 'off, submitted jobs stay queued'}")
+    if not auth:
+        console.print("  [bold yellow]Authentication is off. Use this for local development only.[/bold yellow]")
+    elif not any(not key.revoked for key in APIKeyRepository(db).list_keys()):
+        console.print("  [bold yellow]No API keys yet.[/bold yellow] Create one with: textora-engine keys create")
 
 
 @app.command(name="search", help="Find where something was said in all videos processed by the server.")

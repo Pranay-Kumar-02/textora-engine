@@ -8,7 +8,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from textora_engine.config import ForgeConfig
 from textora_engine.dedup.fingerprint import (
@@ -16,6 +16,7 @@ from textora_engine.dedup.fingerprint import (
     compute_normalized_hash,
     compute_sha256,
 )
+from textora_engine.domain.entities import JobState
 from textora_engine.exceptions import (
     LanguageMismatchError,
     QualityThresholdError,
@@ -58,7 +59,12 @@ class TextoraPipeline:
     Universal video-to-text pipeline.
     """
 
-    def __init__(self, config: ForgeConfig, stt_provider=None):
+    def __init__(
+        self,
+        config: ForgeConfig,
+        stt_provider=None,
+        on_progress: Optional[Callable[[JobState, Optional[float]], None]] = None,
+    ):
         self.config = config
         self.output_dir = config.output_dir
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -72,6 +78,7 @@ class TextoraPipeline:
                 compute_type=config.stt_compute_type,
             ),
             target_language=config.language,
+            on_progress=on_progress,
         )
         self.lang_validator = UniversalLanguageValidator(
             target_language=config.language,

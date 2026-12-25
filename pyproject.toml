@@ -24,6 +24,7 @@ stt = [
 ]
 server = [
     "fastapi>=0.100.0",
+    "starlette>=0.39.0",
     "uvicorn>=0.20.0",
     "pydantic>=2.0.0",
 ]
@@ -42,3 +43,4 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "textora_engine.db" = ["migrations/*.sql"]
+"textora_engine.web" = ["static/**/*"]

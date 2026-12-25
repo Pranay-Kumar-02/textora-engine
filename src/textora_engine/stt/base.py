@@ -4,7 +4,7 @@ Abstract base class for speech-to-text providers in Textora Engine.
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from textora_engine.models import TranscriptSegment
 
@@ -13,6 +13,9 @@ class BaseSTTProvider(ABC):
     """
     Abstract interface for local or pluggable speech-to-text engines.
     """
+
+    # Called with the share of the audio transcribed so far, from 0 to 1, by providers that support it
+    on_progress: Optional[Callable[[float], None]] = None
 
     @property
     @abstractmethod

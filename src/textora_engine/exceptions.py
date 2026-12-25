@@ -23,6 +23,13 @@ class TextoraEngineError(Exception):
         self.retryable = retryable
 
 
+class ProcessingCancelled(BaseException):
+    """
+    Raised from a progress callback to stop processing.
+    Like asyncio.CancelledError, it is not an Exception, so error handling does not report it as a failure.
+    """
+
+
 class SourceDiscoveryError(TextoraEngineError):
     def __init__(self, message: str, source_id: Optional[str] = None):
         super().__init__(message, category=ErrorCategory.INVALID_SOURCE, source_id=source_id, retryable=False)
@@ -41,6 +48,13 @@ class FFmpegNotFoundError(TextoraEngineError):
 class SpeechToTextError(TextoraEngineError):
     def __init__(self, message: str, source_id: Optional[str] = None):
         super().__init__(message, category=ErrorCategory.STT_ERROR, source_id=source_id, retryable=True)
+
+
+class SpeechModelUnavailableError(TextoraEngineError):
+    """The speech model is not on this computer and could not be downloaded."""
+
+    def __init__(self, message: str, source_id: Optional[str] = None):
+        super().__init__(message, category=ErrorCategory.NETWORK_ERROR, source_id=source_id, retryable=True)
 
 
 class TranscriptUnavailableError(TextoraEngineError):

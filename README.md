@@ -21,7 +21,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue?style=flat-square&logo=python" alt="Python Versions">
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/Automated%20Tests-144%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
+  <img src="https://img.shields.io/badge/Automated%20Tests-198%20Passed-brightgreen?style=flat-square" alt="Automated Tests">
   <img src="https://img.shields.io/badge/E2E%20Scenarios-14%2F14%20Passed-brightgreen?style=flat-square" alt="E2E Scenarios">
   <img src="https://img.shields.io/badge/Architecture-Clean%204--Layer-purple?style=flat-square" alt="Architecture">
   <img src="https://img.shields.io/badge/Storage-Content--Addressed%20SHA--256-orange?style=flat-square" alt="Storage">
@@ -378,6 +378,27 @@ textora-engine serve --host 127.0.0.1 --port 8000 --output ./output_data
 
 The server also runs a background worker that processes submitted jobs. Use `--no-worker` to only accept and queue them.
 
+### Web App
+
+Open `http://127.0.0.1:8000` to use Textora in the browser: add a YouTube link or a video file, follow the progress, then read, search, copy, and download the text. From a clone, build it once first (needs Node.js 22 or newer):
+
+```bash
+cd web && npm install && npm run build
+```
+
+To use it on your own computer without a key, start the server with `serve --no-auth`. Video files need the speech add-on: `pip install -e ".[server,stt]"`.
+
+Uploaded videos play next to their text: the line being spoken is highlighted, and a timestamp jumps to that moment. Deleting a video removes its text, its files, and the uploaded copy.
+
+### Use Without Internet
+
+Textora is free and needs no paid service or outside account. Video files are processed on your own computer. Internet is needed only to install Textora, to read YouTube videos, and to download each speech model once. Do that ahead of time with:
+
+```bash
+textora-engine models download base   # tiny, base, small, medium, or large-v3
+textora-engine models list
+```
+
 Interactive OpenAPI documentation is available at `http://127.0.0.1:8000/docs`.
 
 ### Authentication
@@ -393,14 +414,14 @@ textora-engine keys revoke <key_id> --output ./output_data
 | Role | Can do |
 |:---|:---|
 | `viewer` | Read jobs, projects, and datasets |
-| `member` | Also submit and cancel jobs |
+| `member` | Also submit, cancel, and delete jobs |
 | `admin`, `owner` | Also create projects and dataset versions |
 
 The key decides which organization a request belongs to. For local development, `serve --no-auth` turns keys off, but only on a loopback host.
 
 ### Local Videos
 
-Clients can submit YouTube URLs. To let them submit videos stored on the server, name the directory with `serve --media-dir ./videos`. Files outside it are refused.
+Clients can submit YouTube URLs and uploaded files. To let them also submit videos stored on the server, name the directory with `serve --media-dir ./videos`. Files outside it are refused.
 
 ### API Endpoints
 
@@ -414,12 +435,17 @@ Clients can submit YouTube URLs. To let them submit videos stored on the server,
 - `GET /v1/projects`: List projects within the authenticated organization.
 
 #### Jobs (Asynchronous & Idempotent)
+- `POST /v1/uploads?filename=talk.mp4`: Send a video file as the request body (up to 1 GB). Use the returned `upload_id` as the `source_uri` of a job.
+- `GET /v1/jobs`: List your organization's jobs, newest first (`limit`, `offset`).
 - `POST /v1/jobs`: Submit a video for asynchronous processing.
   - Headers: `X-API-Key` or `Authorization: Bearer <key>`, `Idempotency-Key` *(optional, unique within your organization)*. `X-Org-ID` is only used with `--no-auth`.
   - Body parameters: `source_uri`, `project_id`, `language`, `transcript_source`, `stt_model`, `multimodal`, `frame_interval_seconds`, `priority`.
-- `GET /v1/jobs/{job_id}`: Retrieve job status, stage, attempt counts, and metadata.
-- `POST /v1/jobs/{job_id}/cancel`: Request cancellation of an active or queued job.
+- `GET /v1/jobs/{job_id}`: Retrieve job status, stage, `progress` (0 to 1, or null when it is not known), attempt counts, and metadata.
+- `POST /v1/jobs/{job_id}/cancel`: Cancel a queued or running job. Speech recognition stops at the next segment.
+- `DELETE /v1/jobs/{job_id}`: Permanently delete a finished job, its files, and its uploaded video. Files that another job also uses are kept.
+- `POST /v1/jobs/{job_id}/media-link`: Get a temporary link that plays the uploaded video.
 - `GET /v1/jobs/{job_id}/artifacts`: List verified artifacts registered to this job.
+- `GET /v1/jobs/{job_id}/artifacts/{artifact_id}/content`: Download one of them.
 
 #### Datasets & Versions
 - `GET /v1/datasets`: List managed datasets.
@@ -649,7 +675,7 @@ python tests/test_e2e_real_world.py
 ### Verified Test Summary
 
 ```
-============================= 144 passed =============================
+============================= 198 passed =============================
 ```
 
 - **Domain & State Machine**: State transition validation, lifecycle enforcement, entity serialization.

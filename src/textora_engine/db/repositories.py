@@ -83,15 +83,23 @@ class JobRepository:
         )
         return count > 0
 
-    def update_unfinished_job_state(self, job_id: str, state: JobState) -> bool:
-        """Update the state, and return False if the job is already finished or cancelled."""
+    def update_unfinished_job_state(
+        self, job_id: str, state: JobState, progress: Optional[float] = None
+    ) -> bool:
+        """Update the state and its progress, and return False if the job is already finished or cancelled."""
         count = self.db.execute(
             """
             UPDATE jobs
-            SET state = ?, updated_at = ?
+            SET state = ?, updated_at = ?, progress = ?
             WHERE id = ? AND state NOT IN ('COMPLETED', 'FAILED', 'CANCELLED')
             """,
-            (state.value, datetime.now(timezone.utc).isoformat(), job_id)
+            (state.value, datetime.now(timezone.utc).isoformat(), progress, job_id)
+        )
+        return count > 0
+
+    def update_job_metadata(self, job_id: str, metadata: Dict[str, Any]) -> bool:
+        count = self.db.execute(
+            "UPDATE jobs SET metadata_json = ? WHERE id = ?", (json.dumps(metadata), job_id)
         )
         return count > 0
 
@@ -101,9 +109,13 @@ class JobRepository:
         state: Optional[JobState] = None,
         limit: int = 50,
         offset: int = 0,
+        org_id: Optional[str] = None,
     ) -> List[Job]:
         query = "SELECT * FROM jobs WHERE 1=1"
         params: List[Any] = []
+        if org_id:
+            query += " AND org_id = ?"
+            params.append(org_id)
         if project_id:
             query += " AND project_id = ?"
             params.append(project_id)
@@ -119,6 +131,22 @@ class JobRepository:
             r["metadata"] = json.loads(r.get("metadata_json", "{}"))
             jobs.append(Job.from_dict(r))
         return jobs
+
+    def has_other_job_for_source(self, job: Job) -> bool:
+        return self.db.fetchone(
+            "SELECT 1 FROM jobs WHERE source_uri = ? AND id != ?", (job.source_uri, job.id)
+        ) is not None
+
+    def has_running_attempt(self, job_id: str, since: datetime) -> bool:
+        """Whether a worker that was active after this time still has the job."""
+        return self.db.fetchone(
+            "SELECT 1 FROM job_attempts WHERE job_id = ? AND completed_at IS NULL AND heartbeat_at > ?",
+            (job_id, since.isoformat())
+        ) is not None
+
+    def delete_job(self, job_id: str) -> bool:
+        """Delete a job with its attempts, artifact records, and lineage."""
+        return self.db.execute("DELETE FROM jobs WHERE id = ?", (job_id,)) > 0
 
     def create_attempt(self, attempt: JobAttempt) -> JobAttempt:
         self.db.execute(
@@ -267,6 +295,11 @@ class ArtifactRepository:
     def list_by_job(self, job_id: str) -> List[Artifact]:
         rows = self.db.fetchall("SELECT * FROM artifacts WHERE job_id = ?", (job_id,))
         return [Artifact.from_dict(r) for r in rows]
+
+    def is_used_by_another_job(self, storage_path: str, job_id: str) -> bool:
+        return self.db.fetchone(
+            "SELECT 1 FROM artifacts WHERE storage_path = ? AND job_id != ?", (storage_path, job_id)
+        ) is not None
 
     def update_state(self, artifact_id: str, state: ArtifactState) -> bool:
         count = self.db.execute("UPDATE artifacts SET state = ? WHERE id = ?", (state.value, artifact_id))

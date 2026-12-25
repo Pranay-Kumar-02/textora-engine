@@ -4,19 +4,26 @@ Standardizes /v1 endpoints, request IDs, authentication, and error handling.
 """
 
 from datetime import datetime, timezone
+import hashlib
+import hmac
 import logging
 from pathlib import Path
+import secrets
 import time
-from typing import Callable, Literal, Optional
+from importlib.util import find_spec
+from typing import Any, Callable, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 
 from textora_engine.api.errors import (
     authentication_required_handler,
+    create_error_response,
     generic_exception_handler,
     permission_error_handler,
     security_error_handler,
@@ -35,17 +42,20 @@ from textora_engine.discovery.detector import (
     YOUTUBE_ID_REGEX,
 )
 from textora_engine.domain.entities import (
+    ArtifactType,
     Job,
     JobState,
     Project,
     Role,
 )
 from textora_engine.exceptions import StorageError
+from textora_engine.jobs.deletion import JobInUseError, delete_job
 from textora_engine.jobs.idempotency import (
     IdempotencyManager,
     compute_config_hash,
     compute_idempotency_key,
 )
+from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
@@ -59,8 +69,49 @@ from textora_engine.security.auth import (
 )
 from textora_engine.security.ssrf import SecurityError, URLValidator
 from textora_engine.storage.backend import StorageBackend
+from textora_engine.storage.uploads import UploadRejectedError, UploadStore
+from textora_engine.storage.writer import sanitize_filename
 
 logger = logging.getLogger("textora_engine.api")
+
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+# File name ending and media type of each downloadable artifact
+ARTIFACT_DOWNLOADS = {
+    ArtifactType.TRANSCRIPT_TXT: (".txt", "text/plain; charset=utf-8"),
+    ArtifactType.SRT: (".srt", "application/x-subrip; charset=utf-8"),
+    ArtifactType.VTT: (".vtt", "text/vtt; charset=utf-8"),
+    ArtifactType.SEGMENTS_JSON: (".json", "application/json"),
+    ArtifactType.MULTIMODAL_JSON: (".multimodal.json", "application/json"),
+}
+
+# Media types browsers know. They cannot play every video format, but the player can still try
+VIDEO_MEDIA_TYPES = {
+    ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm", ".mkv": "video/webm",
+}
+
+MEDIA_LINK_SECONDS = 6 * 3600
+
+WEB_APP_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' data: blob:; connect-src 'self' data: blob:; "
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+class WebAppFiles(StaticFiles):
+    """Serves the built web app with its security headers."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(WEB_APP_HEADERS)
+        # Files in assets/ have a hash in their name, so they never change
+        hashed = path.replace("\\", "/").startswith("assets/") and response.status_code == 200
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        return response
 
 
 # Request/Response Pydantic Schemas
@@ -70,7 +121,8 @@ class CreateProjectRequest(BaseModel):
 
 
 class CreateJobRequest(BaseModel):
-    source_uri: str = Field(..., description="YouTube URL or video ID, or a video in the server's media directory")
+    source_uri: str = Field(..., description="YouTube URL or video ID, an upload ID, or a video in the server's media directory")
+    title: Optional[str] = Field(None, max_length=200, description="Name to show, and to use for the files")
     project_id: Optional[str] = None
     language: str = Field("auto", pattern=r"^[A-Za-z]{2,4}(-[A-Za-z0-9]{2,8})*$")
     transcript_source: TranscriptSourcePreference = TranscriptSourcePreference.AUTO
@@ -123,12 +175,16 @@ def create_app(
     metrics: Optional[MetricsRegistry] = None,
     require_api_key: bool = True,
     media_dir: Optional[Path] = None,
+    loopback_only: bool = False,
+    web_dir: Optional[Path] = None,
 ) -> FastAPI:
     """
     Construct and configure FastAPI application.
 
     With require_api_key=False, any client can act as any organization named in X-Org-ID.
-    Use that only for local development.
+    Use that only for local development, with loopback_only=True. That refuses requests sent to
+    any other host name, so that a website cannot reach the server through its own domain.
+    web_dir is the built web app to serve at the root path.
     """
     app = FastAPI(
         title="Textora Engine Platform API",
@@ -143,7 +199,15 @@ def create_app(
     artifact_repo = ArtifactRepository(db)
     idemp_mgr = IdempotencyManager(db)
     version_mgr = DatasetVersionManager(db)
-    dataset_dir = Path(getattr(storage, "root_dir", "./output"))
+    dataset_dir = Path(getattr(storage, "root_dir", "./output")).resolve()
+    limiter = ResourceLimiter()
+    uploads = UploadStore(dataset_dir / ".platform" / "uploads", limiter.limits.max_file_size_bytes)
+
+    # Links to videos are signed for this run of the server, so they stop working when it restarts
+    media_link_secret = secrets.token_bytes(32)
+
+    def sign_media_link(job_id: str, expires: int) -> str:
+        return hmac.new(media_link_secret, f"{job_id}:{expires}".encode("utf-8"), hashlib.sha256).hexdigest()
 
     # Seed default organization and project if not present
     if not proj_repo.get_organization("default_org"):
@@ -160,6 +224,21 @@ def create_app(
     app.add_exception_handler(AuthenticationRequiredError, authentication_required_handler)
     app.add_exception_handler(Exception, generic_exception_handler)
 
+    def refuse_untrusted_origin(request: Request) -> Optional[str]:
+        """
+        Without API keys, a page on any website could send requests to this server from the user's
+        browser. Return why such a request is refused, or None if it is fine.
+        """
+        if require_api_key:
+            return None
+        host = request.headers.get("host", "")
+        if loopback_only and urlsplit(f"//{host}").hostname not in LOOPBACK_HOSTS:
+            return "This server only answers requests sent to localhost"
+        origin = request.headers.get("origin")
+        if origin and request.method not in ("GET", "HEAD") and urlsplit(origin).netloc != host:
+            return "Requests from other websites are refused"
+        return None
+
     # Middleware: Request ID and Metrics Tracking
     @app.middleware("http")
     async def request_lifecycle_middleware(request: Request, call_next):
@@ -169,7 +248,11 @@ def create_app(
 
         metrics_reg.inc_counter("api_requests_total")
 
-        response = await call_next(request)
+        refusal = refuse_untrusted_origin(request)
+        if refusal:
+            response = create_error_response("SECURITY_VIOLATION", refusal, req_id, status_code=403)
+        else:
+            response = await call_next(request)
         response.headers["X-Request-ID"] = req_id
         response.headers["X-Response-Time-Ms"] = f"{(time.time() - start_time) * 1000:.2f}"
         return response
@@ -248,6 +331,41 @@ def create_app(
 
         return authorize
 
+    def get_own_job(job_id: str, actor: Actor) -> Job:
+        job = job_repo.get_job(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
+        return job
+
+    def describe_job(job: Job) -> Dict[str, Any]:
+        """Return the job for a client, naming an upload by its ID instead of its path on the server."""
+        data = job.to_dict()
+        upload_id = uploads.id_of(job.source_uri)
+        if upload_id:
+            data["source_uri"] = data["source_id"] = upload_id
+        data["has_media"] = upload_id is not None and Path(job.source_uri).is_file()
+        return data
+
+    @app.get("/v1/session", tags=["System"])
+    async def get_session(actor: Actor = Depends(get_actor)):
+        """What this client may do and what the server can process."""
+        try:
+            find_ffmpeg()
+            has_ffmpeg = True
+        except Exception:
+            has_ffmpeg = False
+        return {
+            "org_id": actor.org_id,
+            "role": actor.role.value,
+            "requires_key": require_api_key,
+            "can_submit": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            "can_delete": "delete:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            "speech_to_text": has_ffmpeg and find_spec("faster_whisper") is not None,
+            "max_upload_bytes": uploads.max_bytes,
+            "upload_extensions": sorted(SUPPORTED_VIDEO_EXTENSIONS),
+        }
+
     # 2. Projects
     @app.post("/v1/projects", status_code=status.HTTP_201_CREATED, tags=["Projects"])
     async def create_project(req: CreateProjectRequest, actor: Actor = Depends(require("manage:projects"))):
@@ -261,7 +379,39 @@ def create_app(
         projects = proj_repo.list_projects(actor.org_id)
         return [p.to_dict() for p in projects]
 
-    # 3. Jobs
+    # 3. Uploads
+    @app.post("/v1/uploads", status_code=status.HTTP_201_CREATED, tags=["Jobs"])
+    async def upload_video(
+        request: Request,
+        filename: str = Query(..., min_length=1, max_length=255),
+        actor: Actor = Depends(require("create:jobs")),
+    ):
+        """Send the video as the request body, then submit a job with the returned upload_id as its source_uri."""
+        try:
+            declared_size = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declared_size = 0
+        allowed, reason = limiter.check_media_limits(file_size_bytes=declared_size)
+        if not allowed:
+            raise HTTPException(status_code=413, detail=reason)
+        _, free_bytes = limiter.check_disk_space(uploads.root)
+        if free_bytes - declared_size < limiter.limits.min_free_disk_bytes:
+            raise HTTPException(status_code=507, detail="The server does not have enough free disk space")
+        try:
+            return {"upload_id": await uploads.save(actor.org_id, filename, request.stream())}
+        except UploadRejectedError as e:
+            raise HTTPException(status_code=e.status_code, detail=str(e))
+
+    # 4. Jobs
+    @app.get("/v1/jobs", tags=["Jobs"])
+    async def list_jobs(
+        limit: int = Query(50, ge=1, le=200),
+        offset: int = Query(0, ge=0),
+        actor: Actor = Depends(require("read:jobs")),
+    ) -> List[Dict[str, Any]]:
+        """Jobs of your organization, newest first."""
+        return [describe_job(j) for j in job_repo.list_jobs(org_id=actor.org_id, limit=limit, offset=offset)]
+
     @app.post("/v1/jobs", status_code=status.HTTP_202_ACCEPTED, tags=["Jobs"])
     async def submit_job(
         req: CreateJobRequest,
@@ -269,7 +419,15 @@ def create_app(
         actor: Actor = Depends(require("create:jobs")),
     ):
         # 1. Validate the source and the project it goes into
-        source_uri = resolve_source_uri(req.source_uri, media_dir)
+        title = (req.title or "").strip()
+        if req.source_uri.startswith("upl_"):
+            upload = uploads.find(actor.org_id, req.source_uri)
+            if not upload:
+                raise HTTPException(status_code=404, detail=f"Upload {req.source_uri} not found")
+            source_uri = str(upload)
+            title = title or upload.stem.removeprefix("video_")
+        else:
+            source_uri = resolve_source_uri(req.source_uri, media_dir)
 
         project_id = req.project_id or actor.project_id or "default_project"
         project = proj_repo.get_project(project_id)
@@ -310,7 +468,7 @@ def create_app(
             pipeline_version="1.0.0",
             state=JobState.QUEUED,
             priority=req.priority,
-            metadata=config_dict,
+            metadata={**config_dict, "title": title} if title else config_dict,
         )
 
         saved_job, is_new = idemp_mgr.register_or_get_job(job)
@@ -319,42 +477,89 @@ def create_app(
             metrics_reg.set_gauge("queue_depth", queue.get_queue_depth())
 
         return {
-            "job": saved_job.to_dict(),
+            "job": describe_job(saved_job),
             "is_new": is_new,
             "message": "Job enqueued for processing" if is_new else "Existing job returned via idempotency key",
         }
 
     @app.get("/v1/jobs/{job_id}", tags=["Jobs"])
     async def get_job(job_id: str, actor: Actor = Depends(require("read:jobs"))):
-        job = job_repo.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
-        return job.to_dict()
+        return describe_job(get_own_job(job_id, actor))
 
     @app.post("/v1/jobs/{job_id}/cancel", tags=["Jobs"])
     async def cancel_job(job_id: str, actor: Actor = Depends(require("cancel:jobs"))):
-        job = job_repo.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
-
+        job = get_own_job(job_id, actor)
         if job.state in (JobState.COMPLETED, JobState.FAILED, JobState.CANCELLED):
             return {"status": job.state.value, "message": "Job is already terminal"}
 
-        job_repo.update_job_state(job_id, JobState.CANCELLED)
+        # The job can finish at the same moment, so do not overwrite its result
+        if not job_repo.update_unfinished_job_state(job_id, JobState.CANCELLED):
+            return {"status": get_own_job(job_id, actor).state.value, "message": "Job is already terminal"}
         return {"status": "CANCELLED", "job_id": job_id}
+
+    # Not async, because deleting can wait for a file to be closed
+    @app.delete("/v1/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Jobs"])
+    def remove_job(job_id: str, actor: Actor = Depends(require("delete:jobs"))):
+        """Permanently delete a finished job with its files and its uploaded video."""
+        try:
+            delete_job(db, get_own_job(job_id, actor), dataset_dir, uploads)
+        except JobInUseError as e:
+            raise HTTPException(status_code=409, detail=str(e))
+
+    @app.post("/v1/jobs/{job_id}/media-link", tags=["Jobs"])
+    async def create_media_link(job_id: str, actor: Actor = Depends(require("read:jobs"))):
+        """
+        Return a temporary link to the uploaded video.
+        A video element cannot send an API key, and a key must not be part of a link.
+        """
+        job = get_own_job(job_id, actor)
+        if not describe_job(job)["has_media"]:
+            raise HTTPException(status_code=404, detail="This job has no uploaded video")
+        expires = int(time.time()) + MEDIA_LINK_SECONDS
+        return {
+            "url": f"/v1/jobs/{job_id}/media?expires={expires}&signature={sign_media_link(job_id, expires)}",
+            "expires_at": datetime.fromtimestamp(expires, timezone.utc).isoformat(),
+        }
+
+    @app.get("/v1/jobs/{job_id}/media", tags=["Jobs"])
+    async def stream_media(job_id: str, expires: int = Query(...), signature: str = Query(..., max_length=64)):
+        """Stream the uploaded video. Needs a link from the media-link endpoint instead of a key."""
+        valid = hmac.compare_digest(sign_media_link(job_id, expires).encode(), signature.encode("utf-8"))
+        if not valid or expires < time.time():
+            raise PermissionError("This video link is not valid or has expired")
+        job = job_repo.get_job(job_id)
+        if not job or not describe_job(job)["has_media"]:
+            raise HTTPException(status_code=404, detail="The video is no longer on the server")
+        path = Path(job.source_uri)
+        return FileResponse(
+            path,
+            media_type=VIDEO_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"},
+        )
 
     @app.get("/v1/jobs/{job_id}/artifacts", tags=["Jobs"])
     async def list_job_artifacts(job_id: str, actor: Actor = Depends(require("read:jobs"))):
-        job = job_repo.get_job(job_id)
-        if not job:
-            raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
-        TenantAuthorizer.authorize_tenant(actor_org_id=actor.org_id, resource_org_id=job.org_id)
+        get_own_job(job_id, actor)
         artifacts = artifact_repo.list_by_job(job_id)
         return [a.to_dict() for a in artifacts]
 
-    # 4. Datasets & Versions
+    @app.get("/v1/jobs/{job_id}/artifacts/{artifact_id}/content", tags=["Jobs"])
+    async def download_artifact(job_id: str, artifact_id: str, actor: Actor = Depends(require("read:jobs"))):
+        """Download one of the job's files."""
+        job = get_own_job(job_id, actor)
+        artifact = next((a for a in artifact_repo.list_by_job(job_id) if a.id == artifact_id), None)
+        if not artifact or artifact.artifact_type not in ARTIFACT_DOWNLOADS:
+            raise HTTPException(status_code=404, detail=f"Artifact {artifact_id} not found")
+        path = Path(artifact.storage_path).resolve()
+        if not path.is_relative_to(dataset_dir) or not path.is_file():
+            raise HTTPException(status_code=404, detail="The file is no longer on the server")
+        ending, media_type = ARTIFACT_DOWNLOADS[artifact.artifact_type]
+        name = sanitize_filename(job.metadata.get("title") or path.name.split(".")[0])
+        return FileResponse(
+            path, media_type=media_type, filename=f"{name}{ending}", headers={"X-Content-Type-Options": "nosniff"}
+        )
+
+    # 5. Datasets & Versions
     @app.get("/v1/datasets", tags=["Datasets"])
     async def list_datasets(actor: Actor = Depends(require("read:datasets"))):
         return [{"dataset_id": "default", "name": "Default Dataset"}]
@@ -381,5 +586,9 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(e))
         except FileNotFoundError as e:
             raise HTTPException(status_code=404, detail=str(e))
+
+    # 6. Web app. Mounted last, so that it cannot hide an API path
+    if web_dir:
+        app.mount("/", WebAppFiles(directory=web_dir, html=True), name="web")
 
     return app

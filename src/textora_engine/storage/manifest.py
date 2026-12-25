@@ -7,12 +7,16 @@ import csv
 import json
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+import threading
+from typing import Any, Dict, Iterable, List, Optional
 
 from textora_engine.models import ManifestRecord
 from textora_engine.storage.writer import atomic_write_text
 
 logger = logging.getLogger("textora_engine.storage")
+
+# The worker and the API can change the same manifest at the same time
+_file_lock = threading.RLock()
 
 
 class ManifestManager:
@@ -34,29 +38,45 @@ class ManifestManager:
         self.manifest_csv_path = output_dir / "manifest.csv"
 
         self._records: Dict[str, ManifestRecord] = {}
+        self._unsaved: Dict[str, ManifestRecord] = {}
         self._load_existing()
 
     def _load_existing(self) -> None:
         if self.manifest_json_path.exists():
             try:
                 with open(self.manifest_json_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    for item in data:
-                        rec = ManifestRecord.from_dict(item)
-                        self._records[rec.source_id] = rec
+                    records = [ManifestRecord.from_dict(item) for item in json.load(f)]
+                self._records = {rec.source_id: rec for rec in records}
             except Exception as e:
                 logger.warning(f"Failed to load existing manifest.json: {e}")
 
     def add_record(self, record: ManifestRecord, full_text: Optional[str] = None) -> None:
         """Register a new manifest record."""
         self._records[record.source_id] = record
+        self._unsaved[record.source_id] = record
 
         # Optional append to JSONL export
         if self.export_jsonl_path:
             self._append_jsonl(record, full_text or "")
 
     def save(self) -> None:
-        """Atomically persist manifest.json and manifest.csv to disk."""
+        """Add the new records to what is on disk now, and atomically persist manifest.json and manifest.csv."""
+        with _file_lock:
+            self._load_existing()
+            self._records.update(self._unsaved)
+            self._write()
+            self._unsaved.clear()
+
+    def remove(self, source_ids: Iterable[str]) -> None:
+        """Remove records and persist the manifest."""
+        with _file_lock:
+            self._load_existing()
+            for source_id in source_ids:
+                self._records.pop(source_id, None)
+                self._unsaved.pop(source_id, None)
+            self._write()
+
+    def _write(self) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         # 1. JSON
@@ -65,7 +85,9 @@ class ManifestManager:
         atomic_write_text(self.manifest_json_path, json_content)
 
         # 2. CSV
-        if self.export_csv and record_list:
+        if self.export_csv and not record_list:
+            self.manifest_csv_path.unlink(missing_ok=True)
+        elif self.export_csv:
             fieldnames = list(record_list[0].keys())
             import io
             sio = io.StringIO()

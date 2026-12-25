@@ -178,7 +178,7 @@ class SQLiteDurableJobQueue(JobQueue):
             self.db.execute(
                 """
                 UPDATE jobs
-                SET state = ?, updated_at = ?, error_code = ?, error_message = ?
+                SET state = ?, updated_at = ?, error_code = ?, error_message = ?, progress = NULL
                 WHERE id = ? AND state != 'CANCELLED'
                 """,
                 (final_state.value, now_iso, error_category, error_details, job_id)

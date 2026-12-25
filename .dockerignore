@@ -1,0 +1,7 @@
+.git
+**/node_modules
+**/__pycache__
+build
+dist
+output
+src/textora_engine/web/static

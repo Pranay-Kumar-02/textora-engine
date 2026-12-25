@@ -104,9 +104,9 @@ class TenantAuthorizer:
 
     ROLE_PERMISSIONS = {
         Role.VIEWER: {"read:jobs", "read:datasets", "read:projects"},
-        Role.MEMBER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs"},
-        Role.ADMIN: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects", "manage:datasets"},
-        Role.OWNER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "manage:keys", "manage:projects", "manage:datasets", "manage:org"},
+        Role.MEMBER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "delete:jobs"},
+        Role.ADMIN: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "delete:jobs", "manage:keys", "manage:projects", "manage:datasets"},
+        Role.OWNER: {"read:jobs", "read:datasets", "read:projects", "create:jobs", "cancel:jobs", "delete:jobs", "manage:keys", "manage:projects", "manage:datasets", "manage:org"},
     }
 
     @classmethod

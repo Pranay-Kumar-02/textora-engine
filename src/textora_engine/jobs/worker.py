@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import logging
 from pathlib import Path
 import threading
+import time
 from typing import Optional
 import uuid
 
@@ -15,6 +16,7 @@ from textora_engine.config import TextoraConfig
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.db.repositories import ArtifactRepository, JobRepository
 from textora_engine.discovery.detector import discover_inputs
+from textora_engine.discovery.youtube import fetch_youtube_title
 from textora_engine.domain.entities import (
     Artifact,
     ArtifactState,
@@ -26,7 +28,8 @@ from textora_engine.domain.entities import (
 from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.jobs.retry import RetryPolicy, classify_error
-from textora_engine.models import ProcessStatus, TranscriptSourcePreference
+from textora_engine.exceptions import ProcessingCancelled
+from textora_engine.models import ProcessStatus, SourceItem, SourceType, TranscriptSourcePreference
 from textora_engine.pipeline import TextoraPipeline
 
 logger = logging.getLogger("textora_engine.jobs.worker")
@@ -144,6 +147,9 @@ class JobWorker:
 
         try:
             self._execute_job(job, attempt)
+        except ProcessingCancelled:
+            logger.info(f"Job {job.id} was cancelled while it was running")
+            self.queue.acknowledge(attempt.id, final_state=JobState.CANCELLED)
         except Exception as e:
             logger.exception(f"Unexpected error processing job {job.id}: {e}")
             self._handle_failure(job, attempt, e)
@@ -177,7 +183,10 @@ class JobWorker:
             return
 
         # 3. Configure pipeline for this project/job
-        pipeline = TextoraPipeline(config=build_job_config(job, self.output_dir))
+        pipeline = TextoraPipeline(
+            config=build_job_config(job, self.output_dir),
+            on_progress=self._progress_reporter(job.id),
+        )
 
         # Update stage to TRANSCRIBING, unless the job was cancelled after it was claimed
         if not self.job_repo.update_unfinished_job_state(job.id, JobState.TRANSCRIBING):
@@ -186,6 +195,7 @@ class JobWorker:
             return
         self.job_repo.update_attempt_heartbeat(attempt.id, stage=JobState.TRANSCRIBING)
 
+        self._set_title(job, source_item)
         result = pipeline.process_single_source(source_item)
 
         if result.status == ProcessStatus.SUCCESS and result.output_path:
@@ -282,6 +292,35 @@ class JobWorker:
             err_msg = result.error_message or "Pipeline processing failed"
             err_cat = result.error_category.value if result.error_category else "PROCESSING_ERROR"
             self._handle_failure(job, attempt, RuntimeError(err_msg), error_category=err_cat)
+
+    def _progress_reporter(self, job_id: str, min_interval_seconds: float = 0.5):
+        """Return a callback that saves the stage and progress, and stops the job once it is cancelled."""
+        last_stage: Optional[JobState] = None
+        last_saved = 0.0
+        last_known = False
+
+        def report(stage: JobState, progress: Optional[float]) -> None:
+            nonlocal last_stage, last_saved, last_known
+            now = time.monotonic()
+            known = progress is not None
+            if stage == last_stage and known == last_known and now - last_saved < min_interval_seconds:
+                return
+            last_stage, last_saved, last_known = stage, now, known
+            if not self.job_repo.update_unfinished_job_state(job_id, stage, progress):
+                raise ProcessingCancelled()
+
+        return report
+
+    def _set_title(self, job: Job, source: SourceItem) -> None:
+        """Name the source and its files after the video, where a title is known."""
+        title = job.metadata.get("title")
+        if not title and source.source_type == SourceType.YOUTUBE:
+            title = fetch_youtube_title(source.source_id)
+            if title:
+                job.metadata["title"] = title
+                self.job_repo.update_job_metadata(job.id, job.metadata)
+        if title:
+            source.title = title
 
     def _handle_failure(
         self,

@@ -227,6 +227,7 @@ class Job:
     error_code: Optional[str] = None
     error_message: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
+    progress: Optional[float] = None
 
     def transition_to(self, new_state: JobState, error_code: Optional[str] = None, error_message: Optional[str] = None) -> None:
         JobStateMachine.validate_transition(self.state, new_state)
@@ -256,6 +257,7 @@ class Job:
             "error_code": self.error_code,
             "error_message": self.error_message,
             "metadata": self.metadata,
+            "progress": self.progress,
         }
 
     @classmethod
@@ -278,6 +280,7 @@ class Job:
             error_code=d.get("error_code"),
             error_message=d.get("error_message"),
             metadata=d.get("metadata", {}),
+            progress=d.get("progress"),
         )
 
 

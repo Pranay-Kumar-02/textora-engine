@@ -7,6 +7,34 @@ on:
     branches: [ main ]
 
 jobs:
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Check types and build
+      working-directory: web
+      run: |
+        npm ci
+        npm run build
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Check that the Python package includes the web app
+      run: |
+        pip install build
+        python -m build --wheel
+        python -m zipfile -l dist/*.whl | grep "textora_engine/web/static/index.html"
+
   test:
     name: Test on ${{ matrix.os }} (Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}

@@ -92,3 +92,7 @@ Thumbs.db
 tmp/
 temp/
 tf_e2e_*/
+
+# Web app
+node_modules/
+/src/textora_engine/web/static/

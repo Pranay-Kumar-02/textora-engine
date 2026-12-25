@@ -7,12 +7,29 @@ from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
+import threading
 from typing import Any, Dict, List, Optional
 import uuid
 
 from textora_engine.db.connection import DatabaseBackend
+from textora_engine.storage.writer import atomic_write_text
 
 logger = logging.getLogger("textora_engine.lineage")
+
+LINEAGE_FILE = "lineage.jsonl"
+_file_lock = threading.Lock()
+
+
+def forget_job(output_dir: Path, job_id: str) -> None:
+    """Remove a deleted job from the lineage file."""
+    path = Path(output_dir) / LINEAGE_FILE
+    with _file_lock:
+        if not path.exists():
+            return
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if f'"job_id": {json.dumps(job_id)}' not in line]
+        if len(kept) != len(lines):
+            atomic_write_text(path, "".join(kept))
 
 
 class LineageTracker:
@@ -88,10 +105,10 @@ class LineageTracker:
 
         # 2. Append to disk lineage.jsonl if output_dir specified
         if self.output_dir:
-            lineage_file = self.output_dir / "lineage.jsonl"
+            lineage_file = self.output_dir / LINEAGE_FILE
             try:
                 lineage_file.parent.mkdir(parents=True, exist_ok=True)
-                with open(lineage_file, "a", encoding="utf-8") as f:
+                with _file_lock, open(lineage_file, "a", encoding="utf-8") as f:
                     f.write(json.dumps(entry) + "\n")
             except Exception as e:
                 logger.warning(f"Could not append lineage to disk: {e}")

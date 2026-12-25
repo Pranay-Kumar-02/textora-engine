@@ -6,12 +6,74 @@ import logging
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+import wave
 
-from textora_engine.exceptions import SpeechToTextError
+from textora_engine.exceptions import SpeechModelUnavailableError, SpeechToTextError
 from textora_engine.models import TranscriptSegment
 from textora_engine.stt.base import BaseSTTProvider
 
 logger = logging.getLogger("textora_engine.stt")
+
+
+SAMPLE_RATE = 16000
+
+
+def load_audio(audio_path: Path) -> Any:
+    """
+    Return the samples of a 16 kHz mono 16-bit WAV file, as written by extract_audio.
+    For any other file return its path, so that faster-whisper decodes it.
+
+    faster-whisper decodes files with PyAV, and its 1.2.1 release does not work with PyAV 19.
+    """
+    import numpy as np
+
+    try:
+        with wave.open(str(audio_path), "rb") as wav:
+            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (SAMPLE_RATE, 1, 2):
+                return str(audio_path)
+            return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(np.float32) / 32768.0
+    except (wave.Error, EOFError):
+        return str(audio_path)
+
+
+def find_model(model_size: str) -> Optional[Path]:
+    """
+    Return the directory of a complete model on this computer, or None.
+    This never uses the network, while faster-whisper contacts its model server each time it loads a model.
+    """
+    if Path(model_size).is_dir():
+        return Path(model_size)
+    try:
+        from faster_whisper.utils import download_model
+
+        directory = Path(download_model(model_size, local_files_only=True))
+    except Exception:
+        return None
+    # An interrupted download leaves a directory without some of these
+    complete = all((directory / name).is_file() for name in ("config.json", "model.bin", "tokenizer.json"))
+    return directory if complete else None
+
+
+def get_model(model_size: str) -> Path:
+    """Return the directory of a model, downloading it only if it is not on this computer yet."""
+    try:
+        from faster_whisper.utils import download_model
+    except ImportError as e:
+        raise SpeechToTextError(f"faster-whisper is not installed. Run: pip install faster-whisper. ({e})")
+
+    directory = find_model(model_size)
+    if directory:
+        return directory
+    logger.info(f"Downloading speech model '{model_size}'. This is needed only once.")
+    try:
+        return Path(download_model(model_size))
+    except ValueError as e:
+        raise SpeechToTextError(str(e))
+    except Exception as e:
+        raise SpeechModelUnavailableError(
+            f"The speech model '{model_size}' is not on this computer and could not be downloaded. "
+            f"Connect to the internet once and run: textora-engine models download {model_size} ({e})"
+        )
 
 
 class FasterWhisperProvider(BaseSTTProvider):
@@ -65,12 +127,13 @@ class FasterWhisperProvider(BaseSTTProvider):
                 f"faster-whisper is not installed. Run: pip install faster-whisper. ({e})"
             )
 
+        model_path = get_model(self._model_size)
         device, compute_type = self._resolve_device_and_compute()
         logger.info(f"Loading faster-whisper model '{self._model_size}' on {device} ({compute_type})...")
 
         try:
             self._model = WhisperModel(
-                self._model_size,
+                str(model_path),
                 device=device,
                 compute_type=compute_type,
             )
@@ -95,7 +158,7 @@ class FasterWhisperProvider(BaseSTTProvider):
 
         try:
             segments_gen, info = model.transcribe(
-                str(audio_path),
+                load_audio(audio_path),
                 language=lang_arg,
                 initial_prompt=initial_prompt,
                 vad_filter=True,
@@ -106,7 +169,9 @@ class FasterWhisperProvider(BaseSTTProvider):
             lang_prob = float(info.language_probability)
 
             segments: List[TranscriptSegment] = []
+            self._report_progress(0.0, info.duration)
             for s in segments_gen:
+                self._report_progress(float(s.end), info.duration)
                 text = s.text.strip()
                 if not text:
                     continue
@@ -129,6 +194,10 @@ class FasterWhisperProvider(BaseSTTProvider):
             return segments, detected_lang, lang_prob
         except Exception as e:
             raise SpeechToTextError(f"Error during speech transcription: {e}")
+
+    def _report_progress(self, position_seconds: float, duration_seconds: float) -> None:
+        if self.on_progress and duration_seconds > 0:
+            self.on_progress(min(1.0, position_seconds / duration_seconds))
 
     def get_metadata(self) -> Dict[str, Any]:
         device, compute_type = self._resolve_device_and_compute()

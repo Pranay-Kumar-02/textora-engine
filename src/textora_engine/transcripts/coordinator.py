@@ -6,8 +6,9 @@ Implements the core logic:
 """
 
 import logging
-from typing import Optional
+from typing import Callable, Optional
 
+from textora_engine.domain.entities import JobState
 from textora_engine.exceptions import TranscriptUnavailableError
 from textora_engine.media.extractor import extract_audio
 from textora_engine.models import (
@@ -38,12 +39,18 @@ class TranscriptCoordinator:
         stt_provider: Optional[BaseSTTProvider] = None,
         target_language: str = "auto",
         prefer_manual_captions: bool = True,
+        on_progress: Optional[Callable[[JobState, Optional[float]], None]] = None,
     ):
         self.preference = preference
         self.stt_provider = stt_provider
         self.target_language = target_language
         self.prefer_manual_captions = prefer_manual_captions
         self.yt_retriever = YouTubeCaptionRetriever()
+        self.on_progress = on_progress
+
+    def _report(self, stage: JobState, progress: Optional[float] = None) -> None:
+        if self.on_progress:
+            self.on_progress(stage, progress)
 
     def acquire_transcript(self, source: SourceItem) -> RawTranscript:
         """
@@ -55,6 +62,7 @@ class TranscriptCoordinator:
 
         # CASE 2: YouTube Video
         if source.source_type == SourceType.YOUTUBE:
+            self._report(JobState.DOWNLOADING)
             try:
                 # Attempt to retrieve captions from YouTube
                 return self.yt_retriever.fetch_captions(
@@ -117,9 +125,13 @@ class TranscriptCoordinator:
 
         provider = self.stt_provider or get_stt_provider()
         logger.info(f"Extracting audio from {source.file_path.name} for local STT...")
+        self._report(JobState.AUDIO_EXTRACTION)
         wav_path = extract_audio(source.file_path)
 
         try:
+            # The progress stays unknown until the speech model is loaded
+            self._report(JobState.TRANSCRIBING)
+            provider.on_progress = lambda done: self._report(JobState.TRANSCRIBING, done)
             logger.info(f"Running speech recognition with {provider.name} ({provider.model_name})...")
             segments, detected_lang, prob = provider.transcribe(
                 audio_path=wav_path,

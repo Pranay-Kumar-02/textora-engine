@@ -1,0 +1,132 @@
+export type JobState =
+  | "QUEUED" | "ACCEPTED" | "DOWNLOADING" | "MEDIA_VALIDATION" | "AUDIO_EXTRACTION" | "TRANSCRIBING"
+  | "NORMALIZING" | "LANGUAGE_VALIDATION" | "QUALITY_CHECK" | "VISION_PROCESSING" | "ALIGNMENT"
+  | "DEDUPLICATION" | "EXPORTING" | "COMPLETED" | "FAILED" | "RETRYING" | "CANCELLED";
+
+export interface Job {
+  id: string;
+  source_uri: string;
+  state: JobState;
+  progress: number | null;
+  created_at: string;
+  updated_at: string;
+  error_code: string | null;
+  error_message: string | null;
+  has_media: boolean;
+  metadata: { title?: string; language?: string; stt_model?: string };
+}
+
+export interface Session {
+  role: string;
+  requires_key: boolean;
+  can_submit: boolean;
+  can_delete: boolean;
+  speech_to_text: boolean;
+  max_upload_bytes: number;
+  upload_extensions: string[];
+}
+
+export interface Artifact {
+  id: string;
+  artifact_type: "TRANSCRIPT_TXT" | "SRT" | "VTT" | "SEGMENTS_JSON" | "MULTIMODAL_JSON";
+}
+
+export interface Transcript {
+  language: string;
+  text: string;
+  segments: { start: number; end: number; text: string }[];
+}
+
+export interface Settings {
+  language: string;
+  stt_model: string;
+}
+
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+// Kept only until the tab closes, so the key does not stay on a shared computer
+const KEY = "textora.key";
+export const getKey = () => sessionStorage.getItem(KEY);
+export const setKey = (key: string | null) =>
+  key ? sessionStorage.setItem(KEY, key) : sessionStorage.removeItem(KEY);
+
+const authHeaders = (): Record<string, string> => {
+  const key = getKey();
+  return key ? { "X-API-Key": key } : {};
+};
+
+function messageFrom(body: unknown, status: number): string {
+  const data = body as { detail?: unknown; error?: { message?: string } } | null;
+  if (data?.error?.message) return data.error.message;
+  if (typeof data?.detail === "string") return data.detail;
+  return status >= 500 ? "The server had a problem. Try again in a moment." : "The server did not accept this request.";
+}
+
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers: { ...authHeaders(), ...init.headers } });
+  } catch (error) {
+    if (init.signal?.aborted) throw error;
+    throw new ApiError("Can't reach the Textora server. Check that it is still running.", 0);
+  }
+  if (!response.ok) throw new ApiError(messageFrom(await response.json().catch(() => null), response.status), response.status);
+  return response;
+}
+
+const get = <T,>(path: string, signal?: AbortSignal) => request(path, { signal }).then((r) => r.json() as Promise<T>);
+
+export const api = {
+  session: () => get<Session>("/v1/session"),
+  jobs: (signal?: AbortSignal) => get<Job[]>("/v1/jobs?limit=100", signal),
+  job: (id: string, signal?: AbortSignal) => get<Job>(`/v1/jobs/${encodeURIComponent(id)}`, signal),
+  artifacts: (id: string, signal?: AbortSignal) => get<Artifact[]>(`/v1/jobs/${encodeURIComponent(id)}/artifacts`, signal),
+  cancel: (id: string) => request(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+
+  remove: (id: string) => request(`/v1/jobs/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  mediaLink: async (id: string): Promise<string> => {
+    const response = await request(`/v1/jobs/${encodeURIComponent(id)}/media-link`, { method: "POST" });
+    return ((await response.json()) as { url: string }).url;
+  },
+
+  artifactContent: (jobId: string, artifactId: string, signal?: AbortSignal) =>
+    request(`/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactId)}/content`, { signal }),
+
+  submit: async (source: string, settings: Settings, title?: string): Promise<Job> => {
+    const response = await request("/v1/jobs", {
+      method: "POST",
+      // A new key each time, so that trying a failed video again starts a new job
+      headers: { "Content-Type": "application/json", "Idempotency-Key": newId() },
+      body: JSON.stringify({ source_uri: source, title, ...settings }),
+    });
+    return ((await response.json()) as { job: Job }).job;
+  },
+
+  // XMLHttpRequest, because fetch cannot report upload progress
+  upload: (file: File, onProgress: (done: number) => void, signal: AbortSignal): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/v1/uploads?filename=${encodeURIComponent(file.name)}`);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      for (const [name, value] of Object.entries(authHeaders())) xhr.setRequestHeader(name, value);
+      xhr.responseType = "json";
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+      xhr.onload = () =>
+        xhr.status === 201
+          ? resolve((xhr.response as { upload_id: string }).upload_id)
+          : reject(new ApiError(messageFrom(xhr.response, xhr.status), xhr.status));
+      xhr.onerror = () => reject(new ApiError("The upload stopped before it finished. Try again.", 0));
+      xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+      signal.addEventListener("abort", () => xhr.abort(), { once: true });
+      xhr.send(file);
+    }),
+};
+
+// crypto.randomUUID only exists on https and localhost, and Textora may run on a home network
+function newId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}

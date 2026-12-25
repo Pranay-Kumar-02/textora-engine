@@ -7,12 +7,16 @@ import json
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+import threading
+from typing import Any, Dict, Iterable, Optional
 
 from textora_engine.models import ErrorCategory, ProcessStatus
 from textora_engine.storage.writer import atomic_write_text
 
 logger = logging.getLogger("textora_engine.state")
+
+# The worker and the API can change the same state at the same time
+_file_lock = threading.RLock()
 
 
 class StateManager:
@@ -71,16 +75,18 @@ class StateManager:
         word_count: int,
     ) -> None:
         """Record successful extraction atomically."""
-        self._processed[source_id] = {
-            "output_path": str(output_path.resolve()),
-            "content_hash": content_hash,
-            "word_count": word_count,
-            "processed_at": datetime.now(timezone.utc).isoformat(),
-            "status": ProcessStatus.SUCCESS.value,
-        }
-        # If it previously failed, clear the failure entry
-        self._failed.pop(source_id, None)
-        self.save()
+        with _file_lock:
+            self._load()
+            self._processed[source_id] = {
+                "output_path": str(output_path.resolve()),
+                "content_hash": content_hash,
+                "word_count": word_count,
+                "processed_at": datetime.now(timezone.utc).isoformat(),
+                "status": ProcessStatus.SUCCESS.value,
+            }
+            # If it previously failed, clear the failure entry
+            self._failed.pop(source_id, None)
+            self.save()
 
     def mark_failed(
         self,
@@ -89,16 +95,27 @@ class StateManager:
         message: str,
     ) -> None:
         """Record a failure."""
-        entry = self._failed.get(source_id, {})
-        retry_count = entry.get("retry_count", 0) + 1
+        with _file_lock:
+            self._load()
+            entry = self._failed.get(source_id, {})
+            retry_count = entry.get("retry_count", 0) + 1
 
-        self._failed[source_id] = {
-            "error_category": category.value,
-            "error_message": message,
-            "retry_count": retry_count,
-            "last_attempt": datetime.now(timezone.utc).isoformat(),
-        }
-        self.save()
+            self._failed[source_id] = {
+                "error_category": category.value,
+                "error_message": message,
+                "retry_count": retry_count,
+                "last_attempt": datetime.now(timezone.utc).isoformat(),
+            }
+            self.save()
+
+    def remove(self, source_ids: Iterable[str]) -> None:
+        """Forget sources, so that nothing about them stays on the disk."""
+        with _file_lock:
+            self._load()
+            for source_id in source_ids:
+                self._processed.pop(source_id, None)
+                self._failed.pop(source_id, None)
+            self.save()
 
     def save(self) -> None:
         """Atomically persist state JSON files to disk."""

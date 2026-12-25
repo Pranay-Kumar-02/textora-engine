@@ -461,7 +461,7 @@ def version_cmd(
         raise typer.Exit(code=1)
 
 
-@app.command(name="serve", help="Launch Textora Engine HTTP REST API server.")
+@app.command(name="serve", help="Launch the Textora Engine web app and REST API server.")
 def serve_cmd(
     host: str = typer.Option("127.0.0.1", "--host", "-h", help="Host interface to bind."),
     port: int = typer.Option(8000, "--port", "-p", help="Port number."),
@@ -488,8 +488,19 @@ def serve_cmd(
     queue = SQLiteDurableJobQueue(db)
     storage = LocalStorageBackend(resolved_output)
 
-    api_app = create_app(db=db, queue=queue, storage=storage, require_api_key=auth, media_dir=media_dir)
+    web_dir = Path(__file__).parent / "web" / "static"
+    has_web_app = (web_dir / "index.html").is_file()
+    api_app = create_app(
+        db=db,
+        queue=queue,
+        storage=storage,
+        require_api_key=auth,
+        media_dir=media_dir,
+        loopback_only=not auth,
+        web_dir=web_dir if has_web_app else None,
+    )
     console.print(f"[bold green]Starting Textora Engine API[/bold green] on [cyan]http://{host}:{port}[/cyan]")
+    console.print(f"  Web app:  {f'http://{host}:{port}' if has_web_app else 'not built, see web/README.md'}")
     console.print(f"  Database: {db.db_path}")
     console.print(f"  Storage:  {resolved_output}")
     console.print(f"  Worker:   {'running' if worker else 'off, submitted jobs stay queued'}")
@@ -573,6 +584,40 @@ def revoke_key_cmd(
         console.print(f"[bold red]No active key {key_id}[/bold red]")
         raise typer.Exit(code=1)
     console.print(f"Revoked {key_id}")
+
+
+models_app = typer.Typer(help="Download speech models, so that video files work without internet.", no_args_is_help=True)
+app.add_typer(models_app, name="models")
+
+SPEECH_MODELS = ("tiny", "base", "small", "medium", "large-v3")
+
+
+@models_app.command(name="download", help="Download speech models once, for use without internet.")
+def download_models_cmd(
+    names: List[str] = typer.Argument(..., help="Models: tiny, base, small, medium, or large-v3."),
+):
+    from textora_engine.exceptions import TextoraEngineError
+    from textora_engine.stt.faster_whisper_provider import get_model
+
+    unknown = [name for name in names if name not in SPEECH_MODELS]
+    if unknown:
+        raise typer.BadParameter(f"Unknown model '{unknown[0]}'. Use one of: {', '.join(SPEECH_MODELS)}")
+    for name in names:
+        console.print(f"Getting speech model {name}")
+        try:
+            get_model(name)
+        except TextoraEngineError as e:
+            console.print(f"[bold red]{e}[/bold red]")
+            raise typer.Exit(code=1)
+        console.print(f"{name} is ready to use without internet")
+
+
+@models_app.command(name="list", help="Show which speech models are on this computer.")
+def list_models_cmd():
+    from textora_engine.stt.faster_whisper_provider import find_model
+
+    for name in SPEECH_MODELS:
+        typer.echo(f"{name:<10}{'ready' if find_model(name) else 'not downloaded'}")
 
 
 def main():

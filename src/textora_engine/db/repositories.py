@@ -97,11 +97,10 @@ class JobRepository:
         )
         return count > 0
 
-    def update_job_metadata(self, job_id: str, metadata: Dict[str, Any]) -> bool:
-        count = self.db.execute(
-            "UPDATE jobs SET metadata_json = ? WHERE id = ?", (json.dumps(metadata), job_id)
-        )
-        return count > 0
+    def set_job_detail(self, job_id: str, name: str, value: Optional[str]) -> None:
+        """Change one entry of the metadata and leave the others, which can be written at the same moment."""
+        change, values = ("json_remove(metadata_json, ?)", ()) if value is None else ("json_set(metadata_json, ?, ?)", (value,))
+        self.db.execute(f"UPDATE jobs SET metadata_json = {change} WHERE id = ?", (f"$.{name}", *values, job_id))
 
     def list_jobs(
         self,

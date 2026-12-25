@@ -9,7 +9,7 @@ from importlib.util import find_spec
 import logging
 import os
 from pathlib import Path
-from typing import Any, Callable, Iterator, List, Optional
+from typing import Any, Callable, Iterator, List, Optional, Sequence
 
 from textora_engine.exceptions import SpeechModelUnavailableError
 
@@ -88,16 +88,28 @@ class AnswerModel:
             str(directory), device="cpu", compute_type="int8", intra_threads=max(1, min(8, (os.cpu_count() or 2) // 2))
         )
 
-    def write(self, instructions: str, request: str) -> Iterator[str]:
-        """Yield the whole text written so far, each time it grows."""
+    def _prompt(self, instructions: str, request: str) -> List[str]:
         # The empty thinking block makes Qwen3 answer directly instead of reasoning at length first
         prompt = (
             f"<|im_start|>system\n{_plain(instructions)}<|im_end|>\n<|im_start|>user\n{_plain(request)}<|im_end|>\n"
             "<|im_start|>assistant\n<think>\n\n</think>\n\n"
         )
+        return self._tokenizer.encode(prompt, add_special_tokens=False).tokens
+
+    def weigh(self, instructions: str, requests: List[str], answers: Sequence[str]) -> List[List[float]]:
+        """For each request, how strongly the model leans to each of these answers. Only their first part is weighed."""
+        import numpy as np
+
+        prompts = [self._prompt(instructions, request) for request in requests]
+        first = [self._tokenizer.encode(answer, add_special_tokens=False).ids[0] for answer in answers]
+        scores = np.array(self._generator.forward_batch(prompts))
+        return [[float(scores[i, len(prompt) - 1, token]) for token in first] for i, prompt in enumerate(prompts)]
+
+    def write(self, instructions: str, request: str) -> Iterator[str]:
+        """Yield the whole text written so far, each time it grows."""
         written: List[int] = []
         steps = self._generator.generate_tokens(
-            self._tokenizer.encode(prompt, add_special_tokens=False).tokens,
+            self._prompt(instructions, request),
             max_length=MAX_ANSWER_TOKENS,
             sampling_topk=1,
             end_token=["<|im_end|>", "<|endoftext|>"],

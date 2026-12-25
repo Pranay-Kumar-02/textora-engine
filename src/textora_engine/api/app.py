@@ -41,6 +41,7 @@ from textora_engine.db.repositories import (
     ProjectRepository,
 )
 from textora_engine.dataset.versioning import DatasetVersionManager
+from textora_engine.discovery.dates import valid_date, video_date
 from textora_engine.discovery.detector import (
     SUPPORTED_VIDEO_EXTENSIONS,
     YOUTUBE_ID_REGEX,
@@ -63,7 +64,7 @@ from textora_engine.jobs.limiter import ResourceLimiter
 from textora_engine.jobs.queue import JobQueue
 from textora_engine.media.ffmpeg_util import find_ffmpeg
 from textora_engine.observability.logging import MetricsRegistry
-from textora_engine.ask import AnswerModelState, AskService
+from textora_engine.ask import AnswerModelState, AskService, ChangeFinder
 from textora_engine.search import LearningPathFinder, RepeatFinder, SearchIndexer, SearchModelState, SearchService
 from textora_engine.models import TranscriptSourcePreference
 from textora_engine.security.auth import (
@@ -144,10 +145,19 @@ class CreateJobRequest(BaseModel):
     priority: int = 0
 
 
+class UpdateJobRequest(BaseModel):
+    date: Optional[str] = Field(..., description='When the video was made: "2024-05-31", "2024-05" or "2024". null forgets it')
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
     job_id: Optional[str] = Field(None, description="Answer from this one video only")
     stream: bool = Field(False, description="Send the answer sentence by sentence, as one JSON object per line")
+
+
+class ThenVsNowRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=200)
+    stream: bool = Field(False, description="Send what is found step by step, as one JSON object per line")
 
 
 class CreateVersionRequest(BaseModel):
@@ -222,6 +232,7 @@ def create_app(
     repeats = RepeatFinder(db, indexer)
     learning_path = LearningPathFinder(db)
     ask = ask_service or AskService(search)
+    changes = ChangeFinder(db, indexer, ask)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / UPLOADS_DIR, limiter.limits.max_file_size_bytes)
 
@@ -367,6 +378,7 @@ def create_app(
         if video:
             data["source_uri"] = data["source_id"] = video.parent.name
         data["has_media"] = video is not None and video.is_file()
+        data["made"] = video_date(job.metadata)
         return data
 
     @app.get("/v1/session", tags=["System"])
@@ -506,6 +518,16 @@ def create_app(
 
     @app.get("/v1/jobs/{job_id}", tags=["Jobs"])
     async def get_job(job_id: str, actor: Actor = Depends(require("read:jobs"))):
+        return describe_job(get_own_job(job_id, actor))
+
+    @app.patch("/v1/jobs/{job_id}", tags=["Jobs"])
+    async def update_job(job_id: str, req: UpdateJobRequest, actor: Actor = Depends(require("create:jobs"))):
+        """Say when a video was made. This wins over the date that Textora found by itself."""
+        get_own_job(job_id, actor)
+        day = valid_date(req.date) if req.date is not None else None
+        if req.date is not None and day is None:
+            raise HTTPException(status_code=422, detail='Give a date that is not in the future, as "2024-05-31", "2024-05" or "2024"')
+        job_repo.set_job_detail(job_id, "date", day)
         return describe_job(get_own_job(job_id, actor))
 
     @app.post("/v1/jobs/{job_id}/cancel", tags=["Jobs"])
@@ -665,6 +687,22 @@ def create_app(
         jobs = {job.id: describe_job(job) for job in map(job_repo.get_job, listed) if job}
         return {**found, "videos": list(jobs.values())}
 
+    def stream_events(events: Iterator[Dict[str, Any]], stop: threading.Event) -> StreamingResponse:
+        """Send events as JSON lines while a model on this computer works on them."""
+
+        async def lines() -> AsyncIterator[str]:
+            try:
+                # Abandoned when the client leaves, so that the model is told to stop right away
+                while event := await to_thread.run_sync(next, events, None, abandon_on_cancel=True):
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+            finally:
+                stop.set()
+                with contextlib.suppress(ValueError):
+                    # ValueError means that it is still busy in its thread. It ends there by itself
+                    events.close()
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
     # 6. Questions. Not async, because the answer is written by a model on this computer
     @app.post("/v1/ask", tags=["Ask"])
     def ask_videos(payload: AskRequest, actor: Actor = Depends(require("read:jobs"))):
@@ -688,26 +726,50 @@ def create_app(
             for event in ask.answer(actor.org_id, payload.question, payload.job_id, stop):
                 yield with_job(event, actor) if event["type"] == "sentence" else event
 
-        async def lines() -> AsyncIterator[str]:
-            answer = events()
-            try:
-                # Abandoned when the client leaves, so that the model is told to stop right away
-                while event := await to_thread.run_sync(next, answer, None, abandon_on_cancel=True):
-                    yield json.dumps(event, ensure_ascii=False) + "\n"
-            finally:
-                stop.set()
-                with contextlib.suppress(ValueError):
-                    # ValueError means that it is still busy in its thread. It ends there by itself
-                    answer.close()
-
         if payload.stream:
-            return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+            return stream_events(events(), stop)
         answer = list(events())
         return {
             "question": payload.question,
             "found": answer[-1]["found"],
             "reason": answer[-1]["reason"],
             "sentences": [{k: v for k, v in event.items() if k != "type"} for event in answer if event["type"] == "sentence"],
+        }
+
+    @app.post("/v1/then-vs-now", tags=["Ask"])
+    def compare_then_and_now(payload: ThenVsNowRequest, actor: Actor = Depends(require("read:jobs"))):
+        """
+        Show what was said about a topic over time, oldest first, and which later sentences seem to go against an
+        earlier one. "changes" names two moments by their place in the list. "reason" says why nothing was compared:
+        "not_found", "dates" when no two videos have different dates, or "model" when the answer model is not ready.
+        """
+        if indexer.model_state != SearchModelState.READY:
+            raise HTTPException(
+                status_code=409, detail="This needs a model. Run on the server: textora-engine models download search answers"
+            )
+        if not indexer.running:
+            indexer.update()
+
+        stop = threading.Event()
+
+        def events() -> Iterator[Dict[str, Any]]:
+            for event in changes.find(actor.org_id, payload.topic, stop):
+                if event["type"] == "moments":
+                    # A video can be deleted while this is worked out
+                    ids = dict.fromkeys(m["job_id"] for m in event["moments"])
+                    event["videos"] = [describe_job(job) for job in map(job_repo.get_job, ids) if job]
+                yield event
+
+        if payload.stream:
+            return stream_events(events(), stop)
+        found = list(events())
+        return {
+            "topic": payload.topic,
+            "moments": found[0]["moments"],
+            "videos": found[0]["videos"],
+            "changes": [{"before": e["before"], "after": e["after"]} for e in found if e["type"] == "change"],
+            "compared": found[-1]["compared"],
+            "reason": found[-1]["reason"],
         }
 
     @app.get("/v1/ask/status", tags=["Ask"])

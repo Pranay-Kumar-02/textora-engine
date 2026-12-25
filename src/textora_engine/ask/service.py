@@ -6,6 +6,7 @@ A sentence far from anything in them is left out. The others carry the moment th
 they can be checked. This does not catch an invented detail about the right topic.
 """
 
+from contextlib import contextmanager
 from enum import Enum
 import itertools
 import logging
@@ -140,6 +141,23 @@ class AskService:
             if stop.is_set():
                 return
             yield {"type": "done", "found": sentences > 0, "reason": None if sentences else "not_found"}
+        finally:
+            self._turn.release()
+            self._unload_later(self._unload_after)
+
+    @property
+    def busy(self) -> bool:
+        return self._turn.locked()
+
+    @contextmanager
+    def borrow_model(self, stop: threading.Event) -> Iterator[Any]:
+        """Wait for the model and use it for something else. It is None when it is not ready, or once stop is set."""
+        while not self._turn.acquire(timeout=0.2):
+            if stop.is_set():
+                yield None
+                return
+        try:
+            yield self._loaded_model()
         finally:
             self._turn.release()
             self._unload_later(self._unload_after)

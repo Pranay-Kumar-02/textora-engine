@@ -116,6 +116,9 @@ class WebAppFiles(StaticFiles):
     """Serves the built web app with its security headers."""
 
     async def get_response(self, path: str, scope):
+        if path.replace("\\", "/").startswith("v1/"):
+            # A mistyped API path. Programs expect JSON here and not a page
+            raise HTTPException(status_code=404, detail="Not Found")
         response = await super().get_response(path, scope)
         response.headers.update(WEB_APP_HEADERS)
         # Files in assets/ have a hash in their name, so they never change

@@ -27,7 +27,7 @@ export default defineConfig(({ mode }) => {
       // The Python package serves the website from here
       outDir: isPublic ? "dist-site" : "../src/textora_engine/web/static",
       emptyOutDir: true,
-      rolldownOptions: { input: isPublic ? ["index.html", "developer/index.html"] : ["index.html", "app/index.html", "developer/index.html"] },
+      rolldownOptions: { input: isPublic ? ["index.html", "404.html", "developer/index.html"] : ["index.html", "404.html", "app/index.html", "developer/index.html"] },
       // The server's content security policy does not allow inlined fonts
       assetsInlineLimit: 0,
       // Three.js alone is over the default limit, and it loads separately from the app

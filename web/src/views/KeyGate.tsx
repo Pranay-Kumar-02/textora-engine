@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError, setKey } from "../api";
+import { android } from "../device";
 
 export function KeyGate({ onKey }: { onKey: () => Promise<void> }) {
   const [value, setValue] = useState("");
@@ -40,6 +41,7 @@ export function KeyGate({ onKey }: { onKey: () => Promise<void> }) {
         </div>
         {error && <p id="key-error" className="error" role="alert">{error}</p>}
       </form>
+      {android && <button className="button plain" onClick={() => android!.connect()}>Scan the code again</button>}
       <details className="help">
         <summary>I run this server</summary>
         <p>Create a key in a terminal, using the same output folder as the server:</p>

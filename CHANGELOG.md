@@ -4,6 +4,9 @@
 
 - **Who is speaking**: Textora can tell the voices in your own video files apart and write who says what. Give the speakers names, correct them, and copy or download the text with the names. It needs one free download of about 95 MB, then works offline.
 - **Then vs now** compares a person only with themselves where you named the speakers.
+- **On your phone**: `textora app --phone` shows a code. Scan it to open your videos on a phone in the same Wi-Fi, and add videos from there.
+- The menu fits on narrow phones, a wrong address shows a page that leads back, and copying text also works over a home network.
+- The web app is now also checked in Firefox and in WebKit, the engine of Safari.
 
 ## 0.1.0 (2026-12-25)
 

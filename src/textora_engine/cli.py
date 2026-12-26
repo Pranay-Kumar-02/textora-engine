@@ -4,6 +4,7 @@ Supports intuitive, single-command usage as well as specialized subcommands:
 extract, preview, stats, validate, health, report, retry, doctor.
 """
 
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import socket
@@ -22,6 +23,7 @@ from textora_engine.db import APIKeyRepository, MigrationRunner, ProjectReposito
 from textora_engine.discovery.detector import discover_from_query, discover_inputs
 from textora_engine.domain.entities import Organization, Project, Role
 from textora_engine.models import TranscriptSourcePreference
+from textora_engine.phone import PersonalKeys, home_addresses, key_link, personal_keys, qr_code
 from textora_engine.pipeline import TextoraPipeline
 from textora_engine.reporting.console import console
 from textora_engine.reporting.dashboard import generate_html_report
@@ -492,21 +494,28 @@ def open_app_cmd(
     output_dir: Optional[Path] = typer.Option(None, "--output", "-o", help="Folder for your videos and texts. Without it, the folder Textora in your home folder."),
     port: int = typer.Option(8000, "--port", "-p", help="Port number. The next free one is used when it is taken."),
     browser: bool = typer.Option(True, "--browser/--no-browser", help="Open the browser."),
+    phone: bool = typer.Option(False, "--phone", help="Also open it on your phone, in the same Wi-Fi. Shows a code to scan."),
 ):
     host = "127.0.0.1"
     for free_port in range(port, port + 20):
-        if _is_free(host, free_port):
+        if _is_free(host, free_port) and (not phone or _is_free("0.0.0.0", free_port)):
             break
         # Two servers must not work on the same folder
         if output_dir is None and _is_textora(f"http://{host}:{free_port}"):
             console.print(f"Textora is already running at [cyan]http://{host}:{free_port}/app/[/cyan]")
+            if phone:
+                console.print("Stop it first, then run this again to connect your phone.")
+                raise typer.Exit(code=1)
             if browser:
                 webbrowser.open(f"http://{host}:{free_port}/app/")
             return
     else:
         console.print(f"[bold red]No free port from {port} to {port + 19}.[/bold red] Choose another one with --port.")
         raise typer.Exit(code=1)
-    _run_server(host, free_port, output_dir or Path.home() / "Textora", None, worker=True, auth=False, media_dir=None, personal=True, browser=browser)
+    _run_server(
+        "0.0.0.0" if phone else host, free_port, output_dir or Path.home() / "Textora", None,
+        worker=True, auth=phone, media_dir=None, personal=True, browser=browser,
+    )
 
 
 def _is_free(host: str, port: int) -> bool:
@@ -529,10 +538,10 @@ def _is_textora(address: str) -> bool:
         return False
 
 
-def _open_when_ready(address: str) -> None:
+def _open_when_ready(address: str, page: str) -> None:
     for _ in range(120):
         if _is_textora(address):
-            webbrowser.open(f"{address}/app/")
+            webbrowser.open(page)
             return
         time.sleep(0.25)
 
@@ -574,8 +583,14 @@ def _run_server(
         search_indexer=indexer,
         speaker_finder=speaker_finder,
     )
+    local = f"http://127.0.0.1:{port}" if personal else f"http://{host}:{port}"
+    page = f"{local}/app/"
+    # With keys, a personal server is the one that a phone can open
+    keys = ExitStack()
+    if personal and auth:
+        page = _connect_phone(keys.enter_context(personal_keys(APIKeyRepository(db))), local, port)
     if personal:
-        console.print(f"[bold green]Textora is starting[/bold green] at [cyan]http://{host}:{port}/app/[/cyan]")
+        console.print(f"[bold green]Textora is starting[/bold green] at [cyan]{page}[/cyan]", soft_wrap=True)
         console.print(f"  Your videos and texts: {resolved_output}", soft_wrap=True)
         console.print("  To stop it, press Ctrl+C or close this window.")
         if not has_web_app:
@@ -588,10 +603,11 @@ def _run_server(
     indexer_thread = indexer.start()
     speaker_thread = speaker_finder.start() if worker else None
     if browser and has_web_app:
-        threading.Thread(target=_open_when_ready, args=(f"http://{host}:{port}",), daemon=True).start()
+        threading.Thread(target=_open_when_ready, args=(local, page), daemon=True).start()
     try:
         uvicorn.run(api_app, host=host, port=port, log_level="warning" if personal else None)
     finally:
+        keys.close()
         indexer.stop()
         speaker_finder.stop()
         indexer_thread.join(timeout=5)
@@ -601,6 +617,26 @@ def _run_server(
             # A job still running after this is picked up again once its lease expires
             job_worker.stop()
             worker_thread.join(timeout=10)
+
+
+def _connect_phone(keys: PersonalKeys, local: str, port: int) -> str:
+    """Show how to open Textora on a phone. Returns the page for this computer."""
+    addresses = home_addresses()
+    if addresses:
+        link = key_link(f"http://{addresses[0]}:{port}", keys.phone)
+        console.print("[bold]On your phone[/bold], in the same Wi-Fi, scan this with the Textora app or the camera:")
+        try:
+            typer.echo(qr_code(link))
+        except UnicodeEncodeError:
+            # An old terminal without these characters. The link does the same
+            pass
+        console.print(f"  Or open: {link}", soft_wrap=True)
+        for other in addresses[1:]:
+            console.print(f"  If that doesn't open, try {other} in place of {addresses[0]}.", soft_wrap=True)
+        console.print("  Whoever has this code can open your videos. Use it only in a Wi-Fi you trust.")
+    else:
+        console.print("[bold yellow]This computer isn't in a home network, so a phone can't reach it.[/bold yellow] Connect to Wi-Fi and start again.")
+    return key_link(local, keys.computer)
 
 
 def _describe_server(host: str, port: int, db: Any, output: Path, has_web_app: bool, worker: bool, auth: bool) -> None:

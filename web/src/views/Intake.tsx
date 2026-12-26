@@ -28,8 +28,8 @@ function savedSettings(): Settings {
 const YOUTUBE_LINK = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:youtube\.com\/|youtu\.be\/)\S+$/i;
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
-export function Intake({ session, onAdded }: { session: Session; onAdded: (job: Job) => void }) {
-  const [link, setLink] = useState("");
+export function Intake({ session, initialLink, onAdded }: { session: Session; initialLink: string; onAdded: (job: Job) => void }) {
+  const [link, setLink] = useState(initialLink);
   const [settings, setSettings] = useState(savedSettings);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);

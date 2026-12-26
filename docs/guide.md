@@ -10,6 +10,20 @@ Uploaded videos play next to their text: the line being spoken is highlighted, a
 
 You can move, rename, or copy the output folder. Stop Textora first, then start it with the new `--output`.
 
+## On Your Phone
+
+```bash
+textora app --phone
+```
+
+This opens Textora on this computer as usual and shows a code. Scan it with your phone's camera, in the same Wi-Fi, and your videos open in the phone's browser. You can read, search, ask, and add videos. The work is still done by the computer, so it has to stay on.
+
+- A phone that connected once stays connected. To disconnect it, find its key with `textora keys list --output <your Textora folder>` and stop it with `textora keys revoke <key> --output <your Textora folder>`.
+- Codes that no phone used stop working when Textora stops.
+- Windows may ask whether Python may use the network. Allow it for private networks.
+- If the page doesn't open, check that both are in the same Wi-Fi. Guest networks and VPNs often keep devices apart.
+- The connection is not encrypted, because a home network has no certificate for your computer. Use it only in a Wi-Fi you trust, not in a café.
+
 ## Search All Videos
 
 **Search** finds every video in which something was said, shows where in the video it comes up, and opens the text and the video at that moment. All words must be said close together. Put them in "quotes" to find them exactly in that order.

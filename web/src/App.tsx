@@ -21,6 +21,8 @@ interface Route {
   path: boolean;
   /** The topic to compare over time. */
   then: string | null;
+  /** A YouTube link that another app shared, to fill in. */
+  add: string | null;
   /** A question, about all videos or about one. */
   ask: { jobId: string | null; question: string } | null;
 }
@@ -29,11 +31,13 @@ function readRoute(): Route {
   const [, jobId = null, at] = /^#\/v\/([\w-]+)(?:\/(\d+(?:\.\d+)?))?$/.exec(location.hash) ?? [];
   const search = /^#\/search(?:\/(.*))?$/.exec(location.hash);
   const then = /^#\/then-vs-now(?:\/(.*))?$/.exec(location.hash);
+  const add = /^#\/add\/(.*)$/.exec(location.hash);
   const ask = /^#\/ask(?:\/in\/([\w-]+))?(?:\/(.*))?$/.exec(location.hash);
   return {
     jobId,
     at: at ? Number(at) : null,
     path: location.hash === "#/path",
+    add: add ? decode(add[1]) : null,
     then: then ? decode(then[1]) : null,
     search: search ? decode(search[1]) : null,
     ask: ask ? { jobId: ask[1] ?? null, question: decode(ask[2]) } : null,
@@ -48,6 +52,16 @@ function decode(text = ""): string {
     return "";
   }
 }
+
+/** A link from "textora app --phone" signs in. The key is then taken out of the address, so it does not stay in the history. */
+function takeKey(): boolean {
+  const key = /^#\/key\/(tx_\w+)$/.exec(location.hash)?.[1];
+  if (!key) return false;
+  setKey(key);
+  history.replaceState(null, "", "#/");
+  return true;
+}
+takeKey();
 
 export const openJob = (id: string | null) => {
   location.hash = id ? `/v/${id}` : "/";
@@ -86,12 +100,13 @@ export function App() {
 
   useEffect(() => {
     const move = () => {
+      if (takeKey()) void start();
       setRoute(readRoute());
       scrollTo(0, true);
     };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
-  }, []);
+  }, [start]);
 
   // Refresh often while something runs, and seldom otherwise. Stops while the tab is hidden
   const anyActive = jobs?.some(isActive) ?? false;
@@ -201,7 +216,7 @@ export function App() {
                 ) : jobId ? (
                   job && <Progress key={job.id} job={job} canSubmit={session?.can_submit ?? false} canDelete={session?.can_delete ?? false} onAdded={added} onDeleted={deleted} onError={fail} />
                 ) : (
-                  session && <Intake session={session} onAdded={added} />
+                  session && <Intake key={route.add} session={session} initialLink={route.add ?? ""} onAdded={added} />
                 )}
               </div>
               <DeckView running={running} progress={running ? (current?.progress ?? null) : null} />

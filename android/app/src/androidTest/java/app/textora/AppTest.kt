@@ -2,6 +2,7 @@ package app.textora
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -37,8 +38,10 @@ class AppTest {
         repeat(3) { if (device.takeScreenshot(File(context.getExternalFilesDir(null), "$name.png"))) return }
     }
 
-    private fun find(what: BySelector, seconds: Long = 30): UiObject2 {
-        val end = System.currentTimeMillis() + seconds * 1000
+    /** Waits long: an emulator without a graphics chip can take most of a minute to draw the tape machine. */
+    private fun find(what: BySelector): UiObject2 {
+        val start = System.currentTimeMillis()
+        val end = start + 120_000
         var found = device.wait(Until.findObject(what), 2000)
         while (found == null && System.currentTimeMillis() < end) {
             closeWarnings()
@@ -48,6 +51,7 @@ class AppTest {
             picture("failed")
             device.dumpWindowHierarchy(File(context.getExternalFilesDir(null), "failed.xml"))
         }
+        Log.i("AppTest", "${(System.currentTimeMillis() - start) / 1000} s for $what")
         assertNotNull("Not on the screen: $what", found)
         return found
     }
@@ -67,13 +71,13 @@ class AppTest {
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 25)
             Thread.sleep(400)
         }
-        return find(what, 5)
+        return find(what)
     }
 
     /** Opens the app anew, like after it was closed. */
     private fun home() {
         start { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) }
-        find(text("YouTube link"), 60)
+        find(text("YouTube link"))
     }
 
     @Test fun a_connects() {
@@ -85,7 +89,7 @@ class AppTest {
         find(text("isn't a Textora link"))
         find(By.res(context.packageName, "link")).text = arguments.getString("link")
         scrollTo(By.res(context.packageName, "open")).click()
-        find(text("Turn a video"), 90)
+        find(text("Turn a video"))
         find(text("YouTube link"))
         picture("2-home")
     }
@@ -119,7 +123,7 @@ class AppTest {
         find(By.pkg(Pattern.compile(".*documentsui")))
         picture("6-choose")
         find(text("phone-video")).click()
-        find(text("phone-video"), 60)
+        find(text("phone-video"))
         picture("7-uploaded")
         assertEquals(context.packageName, device.currentPackageName)
     }

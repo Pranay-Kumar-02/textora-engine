@@ -38,13 +38,25 @@ class AppTest {
     }
 
     private fun find(what: BySelector, seconds: Long = 30): UiObject2 {
-        val found = device.wait(Until.findObject(what), seconds * 1000)
+        val end = System.currentTimeMillis() + seconds * 1000
+        var found = device.wait(Until.findObject(what), 2000)
+        while (found == null && System.currentTimeMillis() < end) {
+            closeWarnings()
+            found = device.wait(Until.findObject(what), 2000)
+        }
         if (found == null) {
             picture("failed")
             device.dumpWindowHierarchy(File(context.getExternalFilesDir(null), "failed.xml"))
         }
         assertNotNull("Not on the screen: $what", found)
         return found
+    }
+
+    /** A slow emulator can say that its home screen doesn't respond, on top of this app. */
+    private fun closeWarnings() {
+        val warning = device.findObject(text("isn't responding")) ?: return
+        check(!warning.text.contains("Textora")) { warning.text }
+        device.findObject(By.text("Wait"))?.click()
     }
 
     private fun text(part: String) = By.text(Pattern.compile(".*${Pattern.quote(part)}.*", Pattern.DOTALL or Pattern.CASE_INSENSITIVE))

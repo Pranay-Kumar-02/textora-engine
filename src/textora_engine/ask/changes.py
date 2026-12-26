@@ -13,6 +13,7 @@ import unicodedata
 
 from textora_engine.ask.service import AskService
 from textora_engine.db.connection import DatabaseBackend
+from textora_engine.diarization.speakers import named_speaker
 from textora_engine.discovery.dates import video_date
 from textora_engine.search import SearchIndexer, embedder
 from textora_engine.search.text import ACCENTS, UNSPACED, Statement, parse_query
@@ -56,6 +57,7 @@ class Moment(NamedTuple):
     start: float
     text: str
     vector: Any
+    speaker: Optional[str] = None
 
 
 def _folded(text: str) -> str:
@@ -80,6 +82,11 @@ def comes_before(one: Optional[str], other: Optional[str]) -> bool:
     return bool(one and other and one < other and not other.startswith(one))
 
 
+def are_different_people(one: Moment, other: Moment) -> bool:
+    """Only when both have a name, because "Speaker 1" of one video can be "Speaker 2" of another."""
+    return bool(one.speaker and other.speaker and one.speaker.casefold() != other.speaker.casefold())
+
+
 class ChangeFinder:
     def __init__(self, db: DatabaseBackend, indexer: SearchIndexer, ask: AskService):
         self.db = db
@@ -89,25 +96,26 @@ class ChangeFinder:
     def find(self, org_id: str, topic: str, stop: Optional[threading.Event] = None) -> Iterator[Dict[str, Any]]:
         """
         Yield what was found as events:
-        {"type": "moments", "moments": [{"job_id", "date", "start", "text"}]}, oldest first, those without a date last,
+        {"type": "moments", "moments": [{"job_id", "date", "start", "text", "speaker"}]}, oldest first, those without a
+        date last. The speaker is the name someone gave, or null,
         {"type": "waiting"} while an answer is written with the same model,
         {"type": "comparing", "done": n, "total": n} as the comparison goes on,
         {"type": "change", "before": n, "after": n} for two moments, by their place in the list,
         {"type": "done", "compared": n, "reason"} at the end. The reason is null, "not_found", "dates" when there are
-        no two dates to compare, or "model" when the answer model is not ready.
+        no two dates to compare, "people" when only different people could be compared, "long" when the sentences are too long, or "model" when the answer model is not ready.
         Once stop is set, this ends early and without a "done" event.
         """
         stop = stop or threading.Event()
         moments = self._moments(org_id, topic)
         yield {"type": "moments", "moments": [
-            {"job_id": m.job_id, "date": m.date, "start": m.start, "text": m.text} for m in moments
+            {"job_id": m.job_id, "date": m.date, "start": m.start, "text": m.text, "speaker": m.speaker} for m in moments
         ]}
         if not moments:
             yield {"type": "done", "compared": 0, "reason": "not_found"}
             return
         pairs = self._pairs(moments)
         if not pairs:
-            yield {"type": "done", "compared": 0, "reason": "dates"}
+            yield {"type": "done", "compared": 0, "reason": self._why_no_pairs(moments)}
             return
         if self.ask.busy:
             yield {"type": "waiting"}
@@ -144,8 +152,9 @@ class ChangeFinder:
             return []
         rows = self.db.fetchall(
             """
-            SELECT j.id AS job_id, j.metadata_json, s.statements_json, s.vectors FROM jobs j
+            SELECT j.id AS job_id, j.metadata_json, s.statements_json, s.vectors, l.lines_json, l.names_json FROM jobs j
             JOIN search_videos v ON v.job_id = j.id JOIN search_statements s ON s.video_id = v.id
+            LEFT JOIN speaker_labels l ON l.job_id = j.id
             WHERE j.org_id = ? AND s.model = ? AND s.statements_json != '[]' ORDER BY v.id
             """,
             (org_id, embedder.MODEL_ID),
@@ -177,14 +186,23 @@ class ChangeFinder:
             if from_video.get(row["job_id"], 0) < MOMENTS_PER_VIDEO:
                 from_video[row["job_id"]] = from_video.get(row["job_id"], 0) + 1
                 day = video_date(json.loads(row["metadata_json"] or "{}"))["date"]
-                moments.append(Moment(row["job_id"], day, statement.start, statement.text, vectors[i]))
+                speaker = named_speaker(row, statement.start, statement.end) if row["names_json"] else None
+                moments.append(Moment(row["job_id"], day, statement.start, statement.text, vectors[i], speaker))
         return sorted(moments, key=lambda m: (m.date is None, m.date or "", m.job_id, m.start))
 
     @staticmethod
+    def _why_no_pairs(moments: List[Moment]) -> str:
+        dated = [(a, b) for a in moments for b in moments if comes_before(a.date, b.date)]
+        if not dated:
+            return "dates"
+        return "people" if all(are_different_people(a, b) for a, b in dated) else "long"
+
+    @staticmethod
     def _pairs(moments: List[Moment]) -> List[Tuple[int, int]]:
-        """Sentences of an earlier and a later video, those closest in meaning first."""
+        """Sentences of an earlier and a later video, those closest in meaning first. Not of two people with other names."""
         short = [i for i, m in enumerate(moments) if len(m.text.split()) <= MAX_WORDS_COMPARED]
-        pairs = [(a, b) for a in short for b in short if comes_before(moments[a].date, moments[b].date)]
+        pairs = [(a, b) for a in short for b in short if comes_before(moments[a].date, moments[b].date)
+                 and not are_different_people(moments[a], moments[b])]
         pairs.sort(key=lambda p: -float(moments[p[0]].vector @ moments[p[1]].vector))
         return pairs[:MAX_PAIRS]
 

@@ -15,11 +15,13 @@ interface Found {
   /** From 0 to 1. */
   progress: number;
   compared: number;
-  reason: "not_found" | "dates" | "model" | null;
+  reason: "not_found" | "dates" | "people" | "long" | "model" | null;
 }
 
 // Going back from a video shows the result again, instead of working it out a second time
 const kept = new Map<string, Found>();
+/** Names of speakers change what is compared. */
+export const forgetComparisons = () => kept.clear();
 const topicLink = (topic: string) => `#/then-vs-now${topic ? `/${encodeURIComponent(topic)}` : ""}`;
 
 /** Lets the reader say when a video was made. */
@@ -61,7 +63,7 @@ function Side({ name, moment, job }: { name: string; moment: TimedMoment; job: J
     <a href={momentLink(job, moment.start)}>
       <span className="when">{name}<time dateTime={moment.date!}>{day(moment.date!)}</time></span>
       <span className="said" dir="auto">{moment.text}</span>
-      <span className="from">{titleOf(job)}, {clock(moment.start)}</span>
+      <span className="from">{moment.speaker && `${moment.speaker} in `}{titleOf(job)}, {clock(moment.start)}</span>
     </a>
   );
 }
@@ -77,7 +79,7 @@ function Changes({ found, jobs }: { found: Found; jobs: Map<string, Job> }) {
   return (
     <section aria-labelledby="changes-title">
       <h2 id="changes-title">What may have changed</h2>
-      <p className="soft">A small model picked these, and can be wrong. It can't tell who is speaking either. Open both moments before you rely on them.</p>
+      <p className="soft">A small model picked these, and can be wrong. Open both moments before you rely on them. Where both speakers have a name in their videos, only the same person is compared.</p>
       <ul className="changes" ref={list}>
         {found.changes.map(({ before, after }) => {
           const [then, now] = [found.moments[before]!, found.moments[after]!];
@@ -99,6 +101,8 @@ function noteOf({ step, progress, reason, changes, moments, compared }: Found): 
     case "stopped": return "Stopped before everything was compared.";
   }
   if (reason === "dates") return moments.some((m) => !m.date) ? "To find changes, Textora needs the dates of at least two of these videos." : "Nothing to compare: these videos don't have different dates.";
+  if (reason === "people") return "Nothing to compare: the speakers you named are different people.";
+  if (reason === "long") return "Not compared: these sentences are too long for the small model.";
   if (reason === "model") return "The model that compares sentences couldn't be opened. It can need up to 4 GB of memory to start. Close some programs, then try again.";
   if (reason === null && !changes.length) return `No change found in ${compared === 1 ? "the one pair" : `${compared} pairs`} of sentences compared. A small model did this, so it can miss some.`;
   return null;
@@ -212,7 +216,7 @@ export function ThenVsNow({ initial, canEdit, onError }: Props) {
                   <h3><a href={`#/v/${id}`} dir="auto">{titleOf(job)}</a></h3>
                   <ul className="moments">
                     {found.moments.filter((m) => m.job_id === id).map((m) => (
-                      <li key={m.start}><a href={momentLink(job, m.start)}><span className="at">{clock(m.start)}</span><span className="said" dir="auto">{m.text}</span></a></li>
+                      <li key={m.start}><a href={momentLink(job, m.start)}><span className="at">{clock(m.start)}</span><span className="said" dir="auto">{m.text}</span>{m.speaker && <span className="from">{m.speaker}</span>}</a></li>
                     ))}
                   </ul>
                 </li>

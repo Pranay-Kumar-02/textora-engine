@@ -4,12 +4,16 @@ The database and the manifests keep the full path from when a file was made.
 """
 
 import hashlib
+import json
+import logging
 from pathlib import Path, PureWindowsPath
 import re
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from textora_engine.db.repositories import ArtifactRepository
-from textora_engine.domain.entities import Artifact
+from textora_engine.domain.entities import Artifact, ArtifactType
+
+logger = logging.getLogger("textora_engine.storage")
 
 TRANSCRIPTS_DIR = "transcripts"
 UPLOADS_DIR = Path(".platform") / "uploads"
@@ -87,3 +91,18 @@ class LibraryFiles:
                 return None
         others = (a for a in self.artifacts.list_by_file_name(path.name) if a.job_id != artifact.job_id)
         return None if any(self.find(a) == path for a in others) else path
+
+
+def read_segments(artifacts: ArtifactRepository, library: Optional[LibraryFiles], job_id: str) -> List[Dict[str, Any]]:
+    """Return the spoken lines of a finished video, or an empty list if its file cannot be read."""
+    files = [a for a in artifacts.list_by_job(job_id) if a.artifact_type == ArtifactType.SEGMENTS_JSON]
+    newest = max(files, key=lambda a: a.created_at, default=None)
+    path = library.find(newest) if library and newest else None
+    if newest and not (path and path.is_file()):
+        path = Path(newest.storage_path)
+    try:
+        data = json.loads(Path(path or "").read_text(encoding="utf-8"))
+        return [s for s in data["segments"] if isinstance(s, dict)]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        logger.warning(f"The text of job {job_id} cannot be read from {path}: {e}")
+        return []

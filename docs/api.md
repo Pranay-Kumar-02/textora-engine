@@ -111,7 +111,13 @@ Clients can submit YouTube URLs and uploaded files. To let them also submit vide
 - `DELETE /v1/jobs/{job_id}`: Permanently delete a finished job, its files, and its uploaded video. Files that another job also uses are kept.
 - `POST /v1/jobs/{job_id}/media-link`: Get a temporary link that plays the uploaded video.
 - `GET /v1/jobs/{job_id}/artifacts`: List verified artifacts registered to this job.
-- `GET /v1/jobs/{job_id}/artifacts/{artifact_id}/content`: Download one of them.
+- `GET /v1/jobs/{job_id}/artifacts/{artifact_id}/content`: Download one of them. Add `?speakers=true` to write who speaks, where that is known.
+
+#### Speakers
+- `POST /v1/jobs/{job_id}/speakers`: Find out who speaks in an uploaded video, in the background. The first time, the server also downloads the free models (about 95 MB).
+- `GET /v1/jobs/{job_id}/speakers`: The state, the people, and for each segment of the transcript the number of the person who says it, or `null`.
+- `PATCH /v1/jobs/{job_id}/speakers`: Name a person with `{"person": 0, "name": "Asha"}`, or correct the first to the last of some segments with `{"lines": [4, 6], "person": 1}`. `"person": "new"` adds someone.
+- `DELETE /v1/jobs/{job_id}/speakers`: Stop finding out who speaks, or remove the labels and names.
 
 #### Search
 - `GET /v1/search?q=next+hop`: Find the videos in which these words are said, with their moments (`limit`, `offset`). Add `job_id` for all moments of one video.

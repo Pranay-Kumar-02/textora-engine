@@ -119,6 +119,29 @@ export interface LearningPath {
   videos: Job[];
 }
 
+export interface Person {
+  id: number;
+  /** The name someone gave, or "Speaker 1". */
+  name: string;
+  named: boolean;
+  seconds: number;
+}
+
+/** Who speaks in a video. */
+export interface Speakers {
+  model: ModelState;
+  /** From 0 to 1. */
+  downloaded: number;
+  can_edit: boolean;
+  /** Whether the video is on the server, so that Textora can listen to it. */
+  has_sound: boolean;
+  state: "none" | "waiting" | "listening" | "done" | "failed";
+  progress: number | null;
+  people: Person[];
+  /** The person for each segment of the transcript. */
+  lines: (number | null)[];
+}
+
 export interface AskStatus extends Omit<SearchStatus, "model"> {
   model: ModelState;
   search_model: ModelState;
@@ -143,6 +166,8 @@ export interface TimedMoment {
   date: string | null;
   start: number;
   text: string;
+  /** The name someone gave to the person who says this. */
+  speaker: string | null;
 }
 
 /** Two moments that seem to go against each other, by their place in the list. */
@@ -156,7 +181,7 @@ type ThenVsNowEvent =
   | { type: "waiting" }
   | { type: "comparing"; done: number; total: number }
   | ({ type: "change" } & Change)
-  | { type: "done"; compared: number; reason: "not_found" | "dates" | "model" | null };
+  | { type: "done"; compared: number; reason: "not_found" | "dates" | "people" | "long" | "model" | null };
 
 export interface Settings {
   language: string;
@@ -221,6 +246,9 @@ async function* stream<T>(path: string, body: object, signal: AbortSignal): Asyn
 
 const get = <T,>(path: string, signal?: AbortSignal) => request(path, { signal }).then((r) => r.json() as Promise<T>);
 
+const changeSpeakers = (jobId: string, change: object) =>
+  request(`/v1/jobs/${encodeURIComponent(jobId)}/speakers`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) });
+
 export const api = {
   session: () => get<Session>("/v1/session"),
   jobs: (signal?: AbortSignal) => get<Job[]>("/v1/jobs?limit=100", signal),
@@ -236,8 +264,15 @@ export const api = {
     return ((await response.json()) as { url: string }).url;
   },
 
-  artifactContent: (jobId: string, artifactId: string, signal?: AbortSignal) =>
-    request(`/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactId)}/content`, { signal }),
+  artifactContent: (jobId: string, artifactId: string, signal?: AbortSignal, withSpeakers = false) =>
+    request(`/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(artifactId)}/content${withSpeakers ? "?speakers=true" : ""}`, { signal }),
+
+  speakers: (jobId: string) => get<Speakers>(`/v1/jobs/${encodeURIComponent(jobId)}/speakers`),
+  findSpeakers: (jobId: string) => request(`/v1/jobs/${encodeURIComponent(jobId)}/speakers`, { method: "POST" }),
+  forgetSpeakers: (jobId: string) => request(`/v1/jobs/${encodeURIComponent(jobId)}/speakers`, { method: "DELETE" }),
+  nameSpeaker: (jobId: string, person: number, name: string | null) => changeSpeakers(jobId, { person, name }),
+  /** Say who speaks from the first to the last of these segments. */
+  assignSpeaker: (jobId: string, lines: [number, number], person: number | "new" | null) => changeSpeakers(jobId, { lines, person }),
 
   search: (query: string, options: { limit?: number; offset?: number; job_id?: string }, signal?: AbortSignal) =>
     get<SearchResult>(`/v1/search?${new URLSearchParams({ q: query, ...Object.fromEntries(Object.entries(options).map(([k, v]) => [k, String(v)])) })}`, signal),

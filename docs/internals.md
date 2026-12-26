@@ -228,7 +228,7 @@ my_dataset/
 ```
 
 ### The Pure `.txt` Invariant
-Output `.txt` files contain **strictly spoken prose**. They have zero markdown headers, zero timestamp annotations, zero speaker prefix brackets, and zero metadata footers.
+Output `.txt` files contain **strictly spoken prose**. They have zero markdown headers, zero timestamp annotations, zero speaker prefix brackets, and zero metadata footers. Names of speakers are kept in the database and are only written into a download that asks for them.
 
 *Example `transcripts/lecture_01.txt`:*
 ```text
@@ -323,7 +323,7 @@ src/textora_engine/
 ├── dataset/                  # Immutable dataset versioning and non-destructive repair
 ├── db/                       # SQLite WAL database connection, migrations, and repositories
 ├── dedup/                    # xxHash64 fingerprinting and content deduplication
-├── diarization/              # Speaker diarization interfaces and data models
+├── diarization/              # Who speaks when: local models in a process of their own, names and corrections
 ├── discovery/                # YouTube canonicalization, playlists, and file detection
 ├── domain/                   # Pure domain entities, enums, and state machines
 ├── exceptions.py             # Classified exception hierarchy

@@ -551,6 +551,7 @@ def _run_server(
     from textora_engine.jobs.worker import JobWorker
     from textora_engine.storage.backend import LocalStorageBackend
     from textora_engine.api.app import create_app
+    from textora_engine.diarization.speakers import SpeakerFinder
     from textora_engine.search import SearchIndexer
 
     resolved_output = output_dir.resolve()
@@ -561,6 +562,7 @@ def _run_server(
     web_dir = Path(__file__).parent / "web" / "static"
     has_web_app = (web_dir / "index.html").is_file()
     indexer = SearchIndexer(db, library_dir=resolved_output)
+    speaker_finder = SpeakerFinder(db, resolved_output)
     api_app = create_app(
         db=db,
         queue=queue,
@@ -570,6 +572,7 @@ def _run_server(
         loopback_only=not auth,
         web_dir=web_dir if has_web_app else None,
         search_indexer=indexer,
+        speaker_finder=speaker_finder,
     )
     if personal:
         console.print(f"[bold green]Textora is starting[/bold green] at [cyan]http://{host}:{port}/app/[/cyan]")
@@ -583,13 +586,17 @@ def _run_server(
     job_worker = JobWorker(queue=queue, db=db, output_dir=resolved_output) if worker else None
     worker_thread = job_worker.start() if job_worker else None
     indexer_thread = indexer.start()
+    speaker_thread = speaker_finder.start() if worker else None
     if browser and has_web_app:
         threading.Thread(target=_open_when_ready, args=(f"http://{host}:{port}",), daemon=True).start()
     try:
         uvicorn.run(api_app, host=host, port=port, log_level="warning" if personal else None)
     finally:
         indexer.stop()
+        speaker_finder.stop()
         indexer_thread.join(timeout=5)
+        if speaker_thread:
+            speaker_thread.join(timeout=5)
         if job_worker and worker_thread:
             # A job still running after this is picked up again once its lease expires
             job_worker.stop()
@@ -799,7 +806,7 @@ def then_vs_now_cmd(
         job, seconds = jobs.get_job(moment["job_id"]), int(moment["start"])
         title = (job.metadata.get("title") or job.source_uri) if job else moment["job_id"]
         typer.echo(f"{indent}{moment['date'] or 'No date'}  {title}, {seconds // 60}:{seconds % 60:02d}")
-        typer.echo(f"{indent}  {moment['text']}")
+        typer.echo(f"{indent}  {moment['speaker'] + ': ' if moment['speaker'] else ''}{moment['text']}")
 
     for event in ChangeFinder(db, indexer, AskService(SearchService(db, indexer))).find(org_id, " ".join(topic)):
         if event["type"] == "moments":
@@ -815,29 +822,33 @@ def then_vs_now_cmd(
                 None: f"Compared {event['compared']} pair{'s' * (event['compared'] != 1)} of sentences. A small model did this, so check the moments.",
                 "not_found": "Nothing about this in your videos.",
                 "dates": "Nothing to compare: this needs two videos with different dates.",
+                "people": "Nothing to compare: the speakers you named are different people.",
+                "long": "Not compared: these sentences are too long for the small model.",
                 "model": "Not compared, because the answer model could not be opened. It needs up to 4 GB of free memory. "
                          "If it is not on this computer yet, run once: textora-engine models download answers",
             }[event["reason"]])
 
 
-models_app = typer.Typer(help="Download speech, search and answer models, so that they work without internet.", no_args_is_help=True)
+models_app = typer.Typer(help="Download speech, search, answer and speaker models, so that they work without internet.", no_args_is_help=True)
 app.add_typer(models_app, name="models")
 
 SPEECH_MODELS = ("tiny", "base", "small", "medium", "large-v3")
 SEARCH_MODEL = "search"
 ANSWER_MODEL = "answers"
+SPEAKER_MODELS = "speakers"
 
 
 @models_app.command(name="download", help="Download models once, for use without internet.")
 def download_models_cmd(
-    names: List[str] = typer.Argument(..., help="Speech models: tiny, base, small, medium, or large-v3. For search by meaning: search. For answers to questions: answers."),
+    names: List[str] = typer.Argument(..., help="Speech models: tiny, base, small, medium, or large-v3. For search by meaning: search. For answers to questions: answers. For who is speaking: speakers."),
 ):
     from textora_engine.exceptions import TextoraEngineError
     from textora_engine.ask import get_answer_model
+    from textora_engine.diarization.model import get_speaker_models
     from textora_engine.search import get_search_model
     from textora_engine.stt.faster_whisper_provider import get_model
 
-    known = (*SPEECH_MODELS, SEARCH_MODEL, ANSWER_MODEL)
+    known = (*SPEECH_MODELS, SEARCH_MODEL, ANSWER_MODEL, SPEAKER_MODELS)
     unknown = [name for name in names if name not in known]
     if unknown:
         raise typer.BadParameter(f"Unknown model '{unknown[0]}'. Use one of: {', '.join(known)}")
@@ -848,6 +859,8 @@ def download_models_cmd(
                 get_search_model()
             elif name == ANSWER_MODEL:
                 get_answer_model()
+            elif name == SPEAKER_MODELS:
+                get_speaker_models()
             else:
                 get_model(name)
         except TextoraEngineError as e:
@@ -859,6 +872,7 @@ def download_models_cmd(
 @models_app.command(name="list", help="Show which models are on this computer.")
 def list_models_cmd():
     from textora_engine.ask import find_answer_model
+    from textora_engine.diarization.model import find_speaker_models
     from textora_engine.search import find_search_model
     from textora_engine.stt.faster_whisper_provider import find_model
 
@@ -866,6 +880,7 @@ def list_models_cmd():
         typer.echo(f"{name:<10}{'ready' if find_model(name) else 'not downloaded'}")
     typer.echo(f"{SEARCH_MODEL:<10}{'ready' if find_search_model() else 'not downloaded'}")
     typer.echo(f"{ANSWER_MODEL:<10}{'ready' if find_answer_model() else 'not downloaded'}")
+    typer.echo(f"{SPEAKER_MODELS:<10}{'ready' if find_speaker_models() else 'not downloaded'}")
 
 
 def main():

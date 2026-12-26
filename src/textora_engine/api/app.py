@@ -14,13 +14,13 @@ import secrets
 import threading
 import time
 from importlib.util import find_spec
-from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Literal, Optional
-from urllib.parse import urlsplit
+from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Literal, Optional, Tuple, Union
+from urllib.parse import quote, urlsplit
 import uuid
 
 from anyio import to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -41,6 +41,7 @@ from textora_engine.db.repositories import (
     ProjectRepository,
 )
 from textora_engine.dataset.versioning import DatasetVersionManager
+from textora_engine.diarization.speakers import MAX_NAME, SpeakerFinder
 from textora_engine.discovery.dates import valid_date, video_date
 from textora_engine.discovery.detector import (
     SUPPORTED_VIDEO_EXTENSIONS,
@@ -76,6 +77,7 @@ from textora_engine.security.auth import (
 )
 from textora_engine.security.ssrf import SecurityError, URLValidator
 from textora_engine.storage.backend import StorageBackend
+from textora_engine.storage.formatter import export_with_speakers
 from textora_engine.storage.library import UPLOADS_DIR, LibraryFiles
 from textora_engine.storage.uploads import UploadRejectedError, UploadStore
 from textora_engine.storage.writer import sanitize_filename
@@ -149,6 +151,16 @@ class UpdateJobRequest(BaseModel):
     date: Optional[str] = Field(..., description='When the video was made: "2024-05-31", "2024-05" or "2024". null forgets it')
 
 
+class UpdateSpeakersRequest(BaseModel):
+    """Either a new name for one person, or another person for some spoken lines."""
+
+    person: Union[int, Literal["new"], None] = Field(
+        None, description='The number of a person. For lines also "new" for someone who is not in the list yet, or null when it is not known'
+    )
+    name: Optional[str] = Field(None, max_length=MAX_NAME, description="Name of the person. null takes the name away")
+    lines: Optional[Tuple[int, int]] = Field(None, description="The first and the last spoken line that this person says, counted from 0")
+
+
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=500)
     job_id: Optional[str] = Field(None, description="Answer from this one video only")
@@ -202,6 +214,7 @@ def create_app(
     web_dir: Optional[Path] = None,
     search_indexer: Optional[SearchIndexer] = None,
     ask_service: Optional[AskService] = None,
+    speaker_finder: Optional[SpeakerFinder] = None,
 ) -> FastAPI:
     """
     Construct and configure FastAPI application.
@@ -233,6 +246,7 @@ def create_app(
     learning_path = LearningPathFinder(db)
     ask = ask_service or AskService(search)
     changes = ChangeFinder(db, indexer, ask)
+    speakers = speaker_finder or SpeakerFinder(db, dataset_dir)
     limiter = ResourceLimiter()
     uploads = UploadStore(dataset_dir / UPLOADS_DIR, limiter.limits.max_file_size_bytes)
 
@@ -587,8 +601,26 @@ def create_app(
         artifacts = artifact_repo.list_by_job(job_id)
         return [a.to_dict() for a in artifacts]
 
+    def write_with_speakers(job_id: str, kind: str) -> Optional[str]:
+        """The transcript with the names of the speakers, or None when they are not known."""
+        found = speakers.describe(job_id)
+        artifact = next((a for a in artifact_repo.list_by_job(job_id) if a.artifact_type == ArtifactType.SEGMENTS_JSON), None)
+        path = library.find(artifact) if artifact else None
+        if not found["people"] or not path or not path.is_file() or kind not in ("txt", "srt", "vtt", "json"):
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if len(data["segments"]) != len(found["lines"]):
+            return None
+        names = {p["id"]: p["name"] for p in found["people"]}
+        return export_with_speakers(kind, data, [names.get(person) for person in found["lines"]])
+
     @app.get("/v1/jobs/{job_id}/artifacts/{artifact_id}/content", tags=["Jobs"])
-    async def download_artifact(job_id: str, artifact_id: str, actor: Actor = Depends(require("read:jobs"))):
+    def download_artifact(
+        job_id: str,
+        artifact_id: str,
+        speakers_named: bool = Query(False, alias="speakers", description="Write who speaks, where that is known"),
+        actor: Actor = Depends(require("read:jobs")),
+    ):
         """Download one of the job's files."""
         job = get_own_job(job_id, actor)
         artifact = next((a for a in artifact_repo.list_by_job(job_id) if a.id == artifact_id), None)
@@ -599,11 +631,66 @@ def create_app(
             raise HTTPException(status_code=404, detail="The file is no longer on the server")
         ending, media_type = ARTIFACT_DOWNLOADS[artifact.artifact_type]
         name = sanitize_filename(job.metadata.get("title") or path.name.split(".")[0])
+        labelled = write_with_speakers(job_id, ending[1:]) if speakers_named else None
+        if labelled is not None:
+            return Response(labelled, media_type=media_type, headers={
+                "Content-Disposition": f"attachment; filename*=utf-8''{quote(name + ending)}", "X-Content-Type-Options": "nosniff",
+            })
         return FileResponse(
             path, media_type=media_type, filename=f"{name}{ending}", headers={"X-Content-Type-Options": "nosniff"}
         )
 
     # 5. Search. Not async, because a search reads the database and can load a model
+    # 4b. Who speaks. Not async, because reading and changing the labels waits for the database
+    def describe_speakers(job: Job, actor: Actor) -> Dict[str, Any]:
+        return {
+            "model": speakers.model_state.value,
+            "downloaded": round(speakers.downloaded, 3),
+            "can_edit": "create:jobs" in TenantAuthorizer.ROLE_PERMISSIONS[actor.role],
+            "has_sound": speakers.video_of(job.source_uri) is not None,
+            **speakers.describe(job.id),
+        }
+
+    @app.get("/v1/jobs/{job_id}/speakers", tags=["Speakers"])
+    def get_speakers(job_id: str, actor: Actor = Depends(require("read:jobs"))):
+        """
+        Who speaks in a video. "state" is none, waiting, listening, done or failed. "lines" has the number of the
+        person for each segment of the transcript, or null where no clear voice was heard.
+        """
+        return describe_speakers(get_own_job(job_id, actor), actor)
+
+    @app.post("/v1/jobs/{job_id}/speakers", status_code=status.HTTP_202_ACCEPTED, tags=["Speakers"])
+    def find_speakers(job_id: str, actor: Actor = Depends(require("create:jobs"))):
+        """Find out who speaks, in the background. Downloads the free models first if needed, about 95 MB and only once."""
+        job = get_own_job(job_id, actor)
+        if speakers.model_state == SearchModelState.UNSUPPORTED:
+            raise HTTPException(status_code=409, detail='The server needs: pip install "textora-engine[stt]"')
+        if not speakers.running:
+            raise HTTPException(status_code=409, detail="This server does not process videos")
+        if job.state != JobState.COMPLETED or not speakers.video_of(job.source_uri):
+            raise HTTPException(status_code=409, detail="This needs a finished video whose file is on the server")
+        speakers.request_model()
+        speakers.request(job_id)
+        return describe_speakers(job, actor)
+
+    @app.patch("/v1/jobs/{job_id}/speakers", tags=["Speakers"])
+    def update_speakers(job_id: str, req: UpdateSpeakersRequest, actor: Actor = Depends(require("create:jobs"))):
+        """Name a person, or correct who says some lines. Two people who get the same name become one."""
+        job = get_own_job(job_id, actor)
+        if req.lines is not None:
+            changed = speakers.assign(job_id, *req.lines, req.person)
+        else:
+            changed = isinstance(req.person, int) and speakers.rename(job_id, req.person, req.name)
+        if not changed:
+            raise HTTPException(status_code=422, detail="There is no such person or line in this video")
+        return describe_speakers(job, actor)
+
+    @app.delete("/v1/jobs/{job_id}/speakers", status_code=status.HTTP_204_NO_CONTENT, tags=["Speakers"])
+    def forget_speakers(job_id: str, actor: Actor = Depends(require("create:jobs"))):
+        """Stop finding out who speaks, or remove the labels with their names."""
+        get_own_job(job_id, actor)
+        speakers.forget(job_id)
+
     def with_job(result: Dict[str, Any], actor: Actor) -> Dict[str, Any]:
         return {**result, "job": describe_job(get_own_job(result.pop("job_id"), actor))}
 
@@ -741,7 +828,8 @@ def create_app(
         """
         Show what was said about a topic over time, oldest first, and which later sentences seem to go against an
         earlier one. "changes" names two moments by their place in the list. "reason" says why nothing was compared:
-        "not_found", "dates" when no two videos have different dates, or "model" when the answer model is not ready.
+        "not_found", "dates" when no two videos have different dates, "people" when all pairs are from people with
+        different names, "long" when the sentences are too long to compare, or "model" when the answer model is not ready.
         """
         if indexer.model_state != SearchModelState.READY:
             raise HTTPException(

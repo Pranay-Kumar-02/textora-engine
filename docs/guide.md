@@ -24,6 +24,18 @@ When you open a video, **What's new here** shows which sentences your other vide
 
 It uses the same free model as search by meaning and works offline. It only compares, so it can be wrong: of 43 sentences it marked in five real videos, about 8 in 10 were true repeats when checked by reading. It marks only close matches, so it also misses some.
 
+## Who Is Speaking
+
+For your own video files, **Who is speaking** tells the voices apart and writes who says each paragraph. Start it with the button when you open a video. YouTube videos have no sound on your computer, so it isn't offered there.
+
+- The people are called Speaker 1, Speaker 2 and so on. Type a name to use it everywhere in this video. Two people with the same name become one.
+- To correct a paragraph, choose another name above it. "Someone else" adds a person.
+- While the names are shown, copied and downloaded text has them too.
+
+It uses two free models on your own computer: [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) (OpenMDW 1.1 license) and [WeSpeaker ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34) (Apache 2.0 license). Download them once, about 95 MB, with the button or with `textora-engine models download speakers`. It takes a few minutes for each hour of video, and longer while the computer is busy, because it lets other programs go first.
+
+It makes mistakes, so check names before you rely on them. In a test on six recordings that were not used to choose its settings (four meetings and two earnings calls in English, 163 minutes), it named the right person for 91 to 100% of the lines where one person talks in five of them, and 84% in the sixth. It is weaker where people talk over each other: over all lines of the meetings it was right for about 80 to 87%. Each line of the text gets one name, even if two people speak in it. It can tell at most about eight people apart. Other languages, noisy videos and speech over music were not tested.
+
 ## Learning Path
 
 **Learning path** puts your videos in the order to watch them and says why. It needs no model and no download.
@@ -46,7 +58,7 @@ The answer is written on your own computer by a free model ([Qwen3-1.7B](https:/
 - The date of a video is the one you set, a date in its title, the day it was published on YouTube, or the day stored in the video file. A video without a date is still shown, but not compared until you add one.
 - It uses the same two free models as Ask and works offline. The model only sorts pairs of sentences and never writes text. Without it you still see what was said over time.
 - It is a hint, not a verdict. In a test on sentences that were not used to build it, it found 8 of 12 changes and marked none of 12 pairs without a change. In 160 pairs from two mathematics courses, where nothing changed, it still marked 7. It compares up to 24 pairs for each topic.
-- Textora doesn't recognize voices. Two people who disagree look the same as one person who changed their mind.
+- Two people who disagree look the same as one person who changed their mind. To avoid that, name the speakers in both videos (see Who Is Speaking). Then a person is compared only with themselves. A sentence whose speaker has no name is still compared with all others.
 
 ## Use Without Internet
 
@@ -56,6 +68,7 @@ Textora is free and needs no paid service or outside account. Video files are pr
 textora-engine models download base   # tiny, base, small, medium, or large-v3
 textora-engine models download search # search by meaning
 textora-engine models download answers # answers to questions, together with search
+textora-engine models download speakers # who is speaking
 textora-engine models list
 ```
 

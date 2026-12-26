@@ -34,7 +34,7 @@ class AppTest {
     private fun picture(name: String) {
         device.waitForIdle(1500)
         Thread.sleep(1500)
-        device.takeScreenshot(File(context.getExternalFilesDir(null), "$name.png"))
+        repeat(3) { if (device.takeScreenshot(File(context.getExternalFilesDir(null), "$name.png"))) return }
     }
 
     private fun find(what: BySelector, seconds: Long = 30): UiObject2 {
@@ -78,6 +78,7 @@ class AppTest {
         find(By.res(context.packageName, "link")).text = arguments.getString("link")
         scrollTo(By.res(context.packageName, "open")).click()
         find(text("Turn a video"), 90)
+        find(text("YouTube link"))
         picture("2-home")
     }
 
@@ -86,7 +87,7 @@ class AppTest {
         scrollTo(text("Packets and routers")).click()
         find(text("cut into small packets"))
         picture("3-video")
-        scrollTo(By.text(Pattern.compile("TXT|Text", Pattern.CASE_INSENSITIVE)).clickable(true)).click()
+        scrollTo(By.text("Download Text")).click()
         // Android's own window for choosing where to save
         find(By.pkg(Pattern.compile(".*documentsui")))
         picture("4-save")

@@ -162,6 +162,11 @@ class MainActivity : ComponentActivity() {
         findViewById<TextView>(R.id.title).setText(title)
         findViewById<TextView>(R.id.text).setText(text)
         findViewById<View>(R.id.retry).visibility = if (failed) View.VISIBLE else View.GONE
+        // Only one button stands out: trying again, when there is something to try again
+        findViewById<Button>(R.id.scan).run {
+            setBackgroundResource(if (failed) R.drawable.button_plain else R.drawable.button_main)
+            setTextColor(getColor(if (failed) R.color.text else R.color.ink))
+        }
         panel.visibility = View.VISIBLE
         web?.visibility = View.INVISIBLE
         updateBack()

@@ -1,5 +1,9 @@
 # Changes
 
+## Not released yet
+
+- The tape machine appears sooner on a slow connection: its files are about 0.5 MB instead of 2.8 MB.
+
 ## 0.2.0 (2026-12-27)
 
 - **Who is speaking**: Textora can tell the voices in your own video files apart and write who says what. Give the speakers names, correct them, and copy or download the text with the names. It needs one free download of about 95 MB, then works offline.

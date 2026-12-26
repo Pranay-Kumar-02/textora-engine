@@ -2,9 +2,9 @@ import gsap from "gsap";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import studioLight from "./assets/studio_small_09_1k.hdr?url";
-import walnutColor from "./assets/walnut_diff.jpg";
-import walnutRoughness from "./assets/walnut_rough.jpg";
+import studioLight from "./assets/studio_small_09_512.hdr?url";
+import walnutColor from "./assets/walnut_diff.webp";
+import walnutRoughness from "./assets/walnut_rough.webp";
 
 /**
  * A reel-to-reel tape machine that shows how far a job is.

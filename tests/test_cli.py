@@ -108,3 +108,14 @@ def test_a_port_in_use_is_noticed():
         port = other.getsockname()[1]
         assert not _is_free("127.0.0.1", port)
     assert _is_free("127.0.0.1", port)
+
+
+def test_app_for_a_phone_needs_a_key_and_answers_the_home_network(monkeypatch):
+    _, started, _ = _app_command(monkeypatch, "--phone")
+    assert started == [("0.0.0.0", 8000, Path.home() / "Textora", True)]
+
+
+def test_app_for_a_phone_does_not_pretend_when_it_already_runs_without(monkeypatch):
+    result, started, _ = _app_command(monkeypatch, "--phone", taken=[8000], textora=[8000])
+    assert (result.exit_code, started) == (1, [])
+    assert "Stop it first" in result.output

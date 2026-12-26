@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Artifact, type Job, type Repeat, type Transcript } from "../api";
+import { copyText, saveFile } from "../device";
 import { clock, isYouTube, languageName, momentLink, paragraphs, titleOf } from "../format";
 import { inView, scrollTo } from "../motion";
 import { DeleteVideo } from "./DeleteVideo";
@@ -214,13 +215,7 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
   const save = async (artifact: Artifact, extension: string) => {
     try {
       const blob = await (await api.artifactContent(job.id, artifact.id, undefined, labels !== null)).blob();
-      const url = URL.createObjectURL(blob);
-      const anchor = Object.assign(document.createElement("a"), {
-        href: url,
-        download: `${titleOf(job).replace(/[\\/:*?"<>|]/g, "")}.${extension}`,
-      });
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      await saveFile(`${titleOf(job).replace(/[\\/:*?"<>|]/g, "")}.${extension}`, blob);
     } catch (error) {
       onError(error);
     }
@@ -229,7 +224,7 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
   const nameOf = (person: number) => labels?.people.find((p) => p.id === person)?.name;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(labels ? blocks.map(({ text, person }, i) => (person === null || blocks[i - 1]?.person === person ? text : `${nameOf(person)}: ${text}`)).join("\n\n") : transcript!.text);
+      await copyText(labels ? blocks.map(({ text, person }, i) => (person === null || blocks[i - 1]?.person === person ? text : `${nameOf(person)}: ${text}`)).join("\n\n") : transcript!.text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {

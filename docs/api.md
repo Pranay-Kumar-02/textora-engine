@@ -26,7 +26,7 @@ textora-engine [COMMAND] [OPTIONS]
 | `ask` | Answer a question from what was said in the videos, with the moments. | `-o` | `textora-engine ask "why is the next hop important?" -o ./output` |
 | `learning-path` | Show in which order to watch the videos, and why. | `-o` | `textora-engine learning-path -o ./output` |
 | `then-vs-now` | Show what was said about a topic over time, and what seems to have changed. | `-o` | `textora-engine then-vs-now remote work -o ./output` |
-| `app` | Open Textora in the browser, for yourself on this computer. | `--output`, `--port`, `--no-browser` | `textora app` |
+| `app` | Open Textora in the browser, for yourself on this computer. | `--output`, `--port`, `--phone`, `--no-browser` | `textora app` |
 | `serve` | Launch the Textora Engine HTTP REST API server. | `--host`, `--port`, `--output`, `--db-path` | `textora-engine serve --port 8000` |
 
 ### Key CLI Examples

@@ -279,6 +279,7 @@ def test_web_app_is_served_with_security_headers_and_does_not_hide_the_api(serve
     (web / "app").mkdir()
     (web / "app" / "index.html").write_text("<title>The app</title>")
     (web / "assets" / "app-1a2b.js").write_text("1")
+    (web / "404.html").write_text("<title>Page not found</title>")
     client = server.client(web_dir=web)
     page = client.get("/")
     assert "Textora" in page.text
@@ -292,4 +293,9 @@ def test_web_app_is_served_with_security_headers_and_does_not_hide_the_api(serve
     assert "immutable" in client.get("/assets/app-1a2b.js").headers["cache-control"]
     assert client.get("/v1/health").json()["status"] == "healthy"
     assert client.get("/v1/jobs").status_code == 401
-    assert client.get("/missing.js").status_code == 404
+    missing = client.get("/missing")
+    assert (missing.status_code, "Page not found" in missing.text) == (404, True)
+    assert "default-src 'self'" in missing.headers["content-security-policy"]
+    # Programs that mistype an API path get JSON and not a page
+    assert client.get("/v1/missing").status_code == 404
+    assert "Page not found" not in client.get("/v1/missing").text

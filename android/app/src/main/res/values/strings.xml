@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Textora</string>
+    <string name="share_label">Get the text with Textora</string>
+    <string name="connect_title">Connect to your computer</string>
+    <string name="connect_text">Textora works on your computer, and this app opens it. On the computer, run\n\n<font face="monospace">textora app --phone</font>\n\nor on Windows\n\n<font face="monospace">py -m textora_engine app --phone</font>\n\nThen scan the code it shows. Both must be in the same Wi-Fi.</string>
+    <string name="unreachable_title">Your computer doesn\'t answer</string>
+    <string name="unreachable_text">Check that Textora is running there with <font face="monospace">--phone</font> and that this phone is in the same Wi-Fi. If the computer has a new address, scan the code again.</string>
+    <string name="retry">Try again</string>
+    <string name="scan">Scan the code</string>
+    <string name="scan_prompt">Point the camera at the code on your computer</string>
+    <string name="link_label">Or enter the link below the code</string>
+    <string name="link_hint" translatable="false">http://192.168.1.7:8000/app/#/key/…</string>
+    <string name="open">Open</string>
+    <string name="wrong_link">This isn\'t a Textora link from your home network. Copy the whole link that the computer shows.</string>
+    <string name="only_youtube">Textora can open links from YouTube</string>
+    <string name="connect_first">Connect to your computer first</string>
+    <string name="saved">Saved</string>
+    <string name="not_saved">The file couldn\'t be saved</string>
+    <string name="no_app">No app on this phone can open this</string>
+</resources>

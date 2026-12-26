@@ -3,6 +3,7 @@ import "@fontsource-variable/source-serif-4";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { startMotion } from "./motion";
+import { keepPlace } from "./place";
 import "./styles.css";
 
 try {
@@ -12,4 +13,5 @@ try {
   // Without storage the front page is shown first each time
 }
 startMotion();
+keepPlace();
 createRoot(document.getElementById("root")!).render(<App />);

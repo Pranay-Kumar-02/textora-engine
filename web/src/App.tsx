@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, ApiError, getKey, setKey, type Job, type Session } from "./api";
 import { DeckView } from "./deck/DeckView";
 import { isActive, titleOf } from "./format";
-import { scrollTo } from "./motion";
+import { returnToPlace } from "./place";
 import { Ask } from "./views/Ask";
 import { Intake } from "./views/Intake";
 import { KeyGate } from "./views/KeyGate";
@@ -98,11 +99,15 @@ export function App() {
 
   useEffect(() => void start(), [start]);
 
+  useEffect(returnToPlace, []);
+
   useEffect(() => {
     const move = () => {
       if (takeKey()) void start();
-      setRoute(readRoute());
-      scrollTo(0, true);
+      const next = readRoute();
+      // The new page has to be there before its place can be found
+      flushSync(() => setRoute(next));
+      returnToPlace();
     };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);

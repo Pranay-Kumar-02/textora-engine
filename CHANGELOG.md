@@ -6,6 +6,7 @@
 - **Then vs now** compares a person only with themselves where you named the speakers.
 - **On your phone**: `textora app --phone` shows a code. Scan it to open your videos on a phone in the same Wi-Fi, and add videos from there.
 - The menu fits on narrow phones, a wrong address shows a page that leads back, and copying text also works over a home network.
+- Going back, for example from a video, returns to the place in the list where you were.
 - The web app is now also checked in Firefox and in WebKit, the engine of Safari.
 
 ## 0.1.0 (2026-12-25)

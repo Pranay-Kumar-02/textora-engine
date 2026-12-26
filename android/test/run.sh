@@ -21,6 +21,8 @@ adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell "am instrument -w -e link 'http://10.0.2.2:$port/app/#/key/$key' $app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$pictures/result.txt"
 adb pull "/sdcard/Android/data/$app/files/." "$pictures" || true
 grep -q "^OK (" "$pictures/result.txt"
+# The saved text is a file on the phone
+adb shell "cat '/sdcard/Download/Packets and routers.txt'" | grep -q "cut into small packets"
 # The upload arrived on the computer with the name it has on the phone
 curl -sf -H "X-API-Key: $key" http://127.0.0.1:$port/v1/jobs | grep -q '"phone-video"'
 

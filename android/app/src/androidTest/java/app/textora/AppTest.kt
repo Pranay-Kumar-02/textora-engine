@@ -106,7 +106,8 @@ class AppTest {
         find(By.text(Pattern.compile("save", Pattern.CASE_INSENSITIVE))).click()
         find(text("cut into small packets"))
         device.pressBack()
-        find(text("Turn a video"))
+        // Back at the place in the list where the video was opened
+        find(text("Your videos"))
     }
 
     @Test fun c_takesALinkFromAnotherApp() {

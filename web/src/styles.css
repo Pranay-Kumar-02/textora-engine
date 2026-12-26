@@ -270,7 +270,9 @@ mark.current { background: var(--lamp); color: var(--ink); }
 }
 
 @media (max-width: 40rem) {
-  .bar { min-height: 3.75rem; }
+  /* When the menu does not fit next to the name, it moves below it */
+  .bar { flex-wrap: wrap; column-gap: 0.75rem; min-height: 3.75rem; }
+  .bar nav { gap: clamp(0.75rem, 3.5vw, 1.75rem); }
   .intake { margin-top: 1.5rem; }
   .stage .joined { flex-direction: column; align-items: stretch; }
   .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -311,5 +313,5 @@ mark.current { background: var(--lamp); color: var(--ink); }
   .meter.unknown span { width: 100%; opacity: 0.45; animation: none; }
 }
 @media (max-width: 24rem) {
-  .bar nav { gap: 0.875rem; font-size: 0.9375rem; }
+  .bar nav { gap: 0.75rem; font-size: 0.9375rem; }
 }

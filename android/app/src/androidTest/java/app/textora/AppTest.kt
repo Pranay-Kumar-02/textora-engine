@@ -70,14 +70,10 @@ class AppTest {
         return find(what, 5)
     }
 
+    /** Opens the app anew, like after it was closed. */
     private fun home() {
-        start()
-        find(By.pkg(context.packageName))
-        repeat(5) {
-            if (device.wait(Until.hasObject(text("Turn a video")), 4000)) return
-            device.pressBack()
-        }
-        find(text("Turn a video"))
+        start { addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) }
+        find(text("YouTube link"), 60)
     }
 
     @Test fun a_connects() {

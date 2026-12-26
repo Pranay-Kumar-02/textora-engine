@@ -13,6 +13,8 @@ Turn videos into text, then read it, search it and ask it questions. Textora is 
 - **See what is new** in a video compared with your others.
 - **Get an order to watch them in**, with the reasons.
 - **Compare then and now**: see where a later video goes against an earlier one.
+- **See who is speaking** in your own video files, and give the speakers names.
+- **Use it on your phone**, in the browser or with the Android app.
 
 | Ask your videos | Then vs now |
 |:---:|:---:|
@@ -27,7 +29,7 @@ You need [Python](https://www.python.org/downloads/) 3.10 or newer, and about 50
 **Windows**
 
 ```powershell
-py -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.1.0/textora_engine-0.1.0-py3-none-any.whl"
+py -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.2.0/textora_engine-0.2.0-py3-none-any.whl"
 ```
 
 ```powershell
@@ -37,26 +39,36 @@ py -m textora_engine app
 **Mac and Linux**, with [pipx](https://pipx.pypa.io/stable/installation/)
 
 ```bash
-pipx install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.1.0/textora_engine-0.1.0-py3-none-any.whl"
+pipx install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.2.0/textora_engine-0.2.0-py3-none-any.whl"
 textora app
 ```
 
 Your browser opens with Textora. Paste a YouTube link or choose a video file. Your videos and texts stay in the folder `Textora` in your home folder.
+
+## On your phone
+
+Your computer does the work, and your phone opens it in the same Wi-Fi. On the computer, start Textora with `--phone` and scan the code it shows:
+
+```bash
+textora app --phone
+```
+
+On Windows: `py -m textora_engine app --phone`. The phone's camera opens Textora in the browser. On Android you can also install the app, the `.apk` file of the [latest release](https://github.com/Pranay-Kumar-02/textora-engine/releases/latest): it takes links that you share from YouTube. [More about it](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/docs/guide.md#on-your-phone)
 
 ## Private and offline
 
 Your video files are processed on your own computer and never sent anywhere. There is no account and no paid service. Internet is needed only for:
 
 - YouTube videos
-- one download of each model: about 150 MB for speech, 135 MB for search by meaning, and 1.7 GB for answers and Then vs now. Textora downloads the last two only when you ask for them.
+- one download of each model: about 150 MB for speech, 95 MB for who is speaking, 135 MB for search by meaning, and 1.7 GB for answers and Then vs now. Textora downloads the last three only when you ask for them.
 
 ## Good to know
 
 - Answers and comparisons come from a small model, so they can be wrong. Textora always shows the moments, so that you can check.
 - Answers need about 2 GB of free memory, and up to 4 GB while the model starts.
-- Version 0.1.0 does not tell who is speaking. The next version can, in your own video files, and you can correct it.
+- Telling who is speaking works in your own video files, not for YouTube links. It can mix up voices that sound alike, and you can correct it.
 - YouTube can block a network for a while after many videos in a short time.
-- Tested automatically on Windows and Linux. On Mac, only the installation is tested. The web app was checked in Chrome, not in Firefox or Safari.
+- Tested automatically on Windows and Linux. On Mac, only the installation is tested. The web app was checked in Chrome, Firefox and WebKit, the engine of Safari, but not in Safari itself. The Android app was checked on an emulator.
 
 ## More
 

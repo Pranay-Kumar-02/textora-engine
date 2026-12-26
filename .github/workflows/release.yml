@@ -23,9 +23,43 @@ jobs:
     needs: version
     uses: ./.github/workflows/package.yml
 
+  android:
+    name: Android app
+    needs: version
+    # Needs the key that signs the app, see CONTRIBUTING.md. Phones only accept updates signed with the same key
+    if: vars.PUBLISH_ANDROID == 'true'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        gradle-version: "9.9.3"
+    - name: Build and sign
+      working-directory: android
+      env:
+        KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        ANDROID_KEYSTORE: ${{ runner.temp }}/textora.jks
+      run: |
+        printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE"
+        gradle --console=plain testDebugUnitTest assembleRelease
+        rm "$ANDROID_KEYSTORE"
+        mv app/build/outputs/apk/release/app-release.apk "textora-${GITHUB_REF_NAME#v}.apk"
+        "$(ls -d "$ANDROID_HOME"/build-tools/3* | tail -1)/apksigner" verify --print-certs textora-*.apk
+    - uses: actions/upload-artifact@v4
+      with:
+        name: android
+        path: android/textora-*.apk
+        if-no-files-found: error
+
   release:
     name: Publish on GitHub
-    needs: package
+    needs: [package, android]
+    if: ${{ !cancelled() && needs.package.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.android.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -34,6 +68,11 @@ jobs:
     - uses: actions/download-artifact@v4
       with:
         name: dist
+        path: dist
+    - uses: actions/download-artifact@v4
+      if: needs.android.result == 'success'
+      with:
+        name: android
         path: dist
     - name: Create the release with the notes of this version
       env:
@@ -46,7 +85,7 @@ jobs:
     name: Publish on PyPI
     needs: release
     # Off until the project is set up on PyPI as a trusted publisher, which needs no password here
-    if: vars.PUBLISH_TO_PYPI == 'true'
+    if: ${{ !cancelled() && needs.release.result == 'success' && vars.PUBLISH_TO_PYPI == 'true' }}
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

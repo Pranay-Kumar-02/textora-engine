@@ -39,6 +39,10 @@ What Textora promises, and a change should keep:
 
 1. Set the version in `src/textora_engine/__init__.py`, in the install commands in `README.md` and `web/index.html`, and add its section to `CHANGELOG.md`.
 2. Merge that to `main` and wait for the checks.
-3. Push the tag: `git tag v0.1.0 && git push origin v0.1.0`. The release workflow builds the package, tries it on Windows, Mac and Linux, and creates the release.
+3. Push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow builds the package, tries it on Windows, Mac and Linux, and creates the release.
+
+The Android app is part of a release when the repository variable `PUBLISH_ANDROID` is `true`. It is signed with the key in the secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. Keep a copy of that key: without it, phones refuse every later update.
+
+The website is published from `main` when the repository variable `PUBLISH_WEBSITE` is `true` and GitHub Pages is set to GitHub Actions.
 
 To also publish on PyPI, add this repository there as a trusted publisher (workflow `release.yml`, environment `pypi`), then set the repository variable `PUBLISH_TO_PYPI` to `true`.

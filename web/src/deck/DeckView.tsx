@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { reducedMotion } from "../motion";
-import { loadDeck } from "./load";
 import type { Deck, DeckState } from "./scene";
 
 /** The 3D tape machine. It is a picture of the progress that the page also gives in words. */
@@ -15,7 +14,7 @@ export function DeckView({ running, progress }: DeckState) {
     const element = canvas.current!;
     let gone = false;
     let stop = () => {};
-    loadDeck()
+    import("./scene")
       .then(({ createDeck }) => {
         if (gone) return;
         const scene = createDeck(element, { still: reducedMotion(), onReady: () => setReady(true) });

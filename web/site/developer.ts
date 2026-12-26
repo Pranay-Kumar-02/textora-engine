@@ -1,7 +1,6 @@
 import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource-variable/source-serif-4";
 import gsap from "gsap";
-import { loadDeck } from "../src/deck/load";
 import type { Shot } from "../src/deck/scene";
 import { reducedMotion, startMotion } from "../src/motion";
 import "../src/styles.css";
@@ -31,7 +30,7 @@ async function printStory(stage: HTMLElement): Promise<void> {
   const still = reducedMotion();
   try {
     // The paper is drawn once, so its fonts must be there first
-    const [{ createDeck }] = await Promise.all([loadDeck(), document.fonts.load("560 52px 'Source Serif 4 Variable'"), document.fonts.load("600 38px 'Archivo Variable'")]);
+    const [{ createDeck }] = await Promise.all([import("../src/deck/scene"), document.fonts.load("560 52px 'Source Serif 4 Variable'"), document.fonts.load("600 38px 'Archivo Variable'")]);
     // Only as much paper as there are words. The camera ends close enough to read them
     const readable: Shot = { x: 0, y: 3.4, zoom: 1.5, yaw: -0.08, pitch: 0, shiftX: 0, shiftY: 0, share: 0.82 };
     const shot: Shot = still ? { ...readable } : { ...readable, y: 0.35, zoom: 0.85, yaw: -0.36, share: 0.03 };

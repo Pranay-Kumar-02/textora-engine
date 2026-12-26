@@ -1,6 +1,5 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { loadDeck } from "../src/deck/load";
 import type { Shot } from "../src/deck/scene";
 import { clock } from "../src/format";
 import { reducedMotion } from "../src/motion";
@@ -29,7 +28,7 @@ export async function showStory(root: HTMLElement): Promise<void> {
 
   try {
     // The paper is drawn once, so its fonts must be there first
-    const [{ createDeck }] = await Promise.all([loadDeck(), document.fonts.load("560 52px 'Source Serif 4 Variable'"), document.fonts.load("600 38px 'Archivo Variable'")]);
+    const [{ createDeck }] = await Promise.all([import("../src/deck/scene"), document.fonts.load("560 52px 'Source Serif 4 Variable'"), document.fonts.load("600 38px 'Archivo Variable'")]);
     const narrow = matchMedia(UPRIGHT);
     const shot = { ...(narrow.matches ? NARROW : WIDE)[0]! };
     const deck = createDeck(canvas, {

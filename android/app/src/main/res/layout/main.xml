@@ -28,13 +28,16 @@
                 android:textSize="20sp"
                 android:textStyle="bold" />
 
+            <!-- The tape machine of the web app, as wide as the screen -->
             <ImageView
-                android:layout_width="132dp"
-                android:layout_height="132dp"
-                android:layout_marginStart="-14dp"
-                android:layout_marginTop="28dp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="-24dp"
+                android:layout_marginTop="8dp"
+                android:adjustViewBounds="true"
                 android:importantForAccessibility="no"
-                android:src="@drawable/reels" />
+                android:maxHeight="280dp"
+                android:src="@drawable/deck" />
 
             <TextView
                 android:id="@+id/title"

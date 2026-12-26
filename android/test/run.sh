@@ -7,11 +7,13 @@ mkdir -p "$pictures" "$work/media"
 
 python -m textora_engine serve --port $port --output "$work/library" --media-dir "$work/media" > "$pictures/server.log" 2>&1 &
 server=$!
-trap 'kill $server 2>/dev/null || true; adb logcat -d -t 3000 > "$pictures/logcat.txt" 2>/dev/null || true' EXIT
+trap 'kill $server 2>/dev/null || true; adb logcat -d UiDevice:S '*:V' > "$pictures/logcat.txt" 2>/dev/null || true' EXIT
 for _ in $(seq 60); do curl -sf http://127.0.0.1:$port/v1/health > /dev/null && break; sleep 1; done
 key=$(python -m textora_engine keys create --name "Test phone" --output "$work/library" | grep -o 'tx_live_[0-9a-f]*$')
 python test/library.py "$work" $port "$key"
 
+# A slow emulator says that its own apps don't respond, and that would cover this one
+adb shell settings put global hide_error_dialogs 1
 adb push "$work/phone-video.mp4" /sdcard/Download/phone-video.mp4
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

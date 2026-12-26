@@ -54,7 +54,7 @@ Your video files are processed on your own computer and never sent anywhere. The
 
 - Answers and comparisons come from a small model, so they can be wrong. Textora always shows the moments, so that you can check.
 - Answers need about 2 GB of free memory, and up to 4 GB while the model starts.
-- Textora does not recognize who is speaking.
+- Version 0.1.0 does not tell who is speaking. The next version can, in your own video files, and you can correct it.
 - YouTube can block a network for a while after many videos in a short time.
 - Tested automatically on Windows and Linux. On Mac, only the installation is tested. The web app was checked in Chrome, not in Firefox or Safari.
 
@@ -68,6 +68,6 @@ Your video files are processed on your own computer and never sent anywhere. The
 
 ## Thanks
 
-Textora is built on [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [FFmpeg](https://ffmpeg.org), [FastAPI](https://fastapi.tiangolo.com), [Typer](https://typer.tiangolo.com), [Rich](https://github.com/Textualize/rich), [xxHash](https://github.com/Cyan4973/xxHash), [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api), [Three.js](https://threejs.org), [GSAP](https://gsap.com), [Lenis](https://lenis.dev) and [Poly Haven](https://polyhaven.com). The models are [Whisper](https://github.com/openai/whisper), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) and [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B).
+Textora is built on [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [FFmpeg](https://ffmpeg.org), [FastAPI](https://fastapi.tiangolo.com), [Typer](https://typer.tiangolo.com), [Rich](https://github.com/Textualize/rich), [xxHash](https://github.com/Cyan4973/xxHash), [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api), [Three.js](https://threejs.org), [GSAP](https://gsap.com), [Lenis](https://lenis.dev) and [Poly Haven](https://polyhaven.com). The models are [Whisper](https://github.com/openai/whisper), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) in the version of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), and [WeSpeaker ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34).
 
 MIT license, see [LICENSE](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/LICENSE).

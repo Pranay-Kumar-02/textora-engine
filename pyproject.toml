@@ -76,4 +76,5 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "textora_engine.db" = ["migrations/*.sql"]
+"textora_engine.diarization" = ["LICENSE-sherpa-onnx.txt"]
 "textora_engine.web" = ["static/**/*"]

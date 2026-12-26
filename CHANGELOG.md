@@ -1,5 +1,10 @@
 # Changes
 
+## Not released yet
+
+- **Who is speaking**: Textora can tell the voices in your own video files apart and write who says what. Give the speakers names, correct them, and copy or download the text with the names. It needs one free download of about 95 MB, then works offline.
+- **Then vs now** compares a person only with themselves where you named the speakers.
+
 ## 0.1.0 (2026-12-25)
 
 The first release.

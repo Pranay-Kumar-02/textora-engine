@@ -4,6 +4,7 @@ import { clock, isYouTube, languageName, momentLink, paragraphs, titleOf } from 
 import { inView, scrollTo } from "../motion";
 import { DeleteVideo } from "./DeleteVideo";
 import { Player } from "./Player";
+import { Speaker, Speakers, useSpeakers } from "./Speakers";
 import { useRepeats, WhatsNew } from "./WhatsNew";
 
 const DOWNLOADS: [Artifact["artifact_type"], string, string][] = [
@@ -77,6 +78,7 @@ function placeRepeats(texts: string[], repeats: Repeat[]): Part[][] {
 
 // Kept while the page is open, so that coming back from another video finds the text as it was
 let fadeRepeats = false;
+let showSpeakers = true;
 
 function Also({ parts, videos }: { parts: Part[]; videos: Job[] }) {
   const places = new Map(parts.map(({ repeat: { also } }) => [`${also.job_id} ${also.start}`, also]));
@@ -125,7 +127,12 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
     return () => abort.abort();
   }, [job.id, onError]);
 
-  const blocks = useMemo(() => (transcript ? paragraphs(transcript.segments) : []), [transcript]);
+  const { speakers, asked, change } = useSpeakers(job.id, onError);
+  const [named, setNamed] = useState(showSpeakers);
+  const labels = named && speakers?.state === "done" && speakers.people.length && speakers.lines.length === transcript?.segments.length ? speakers : null;
+  // Asking again gives the same labels in a new list, and the text should not be built again for that
+  const said = JSON.stringify(labels?.lines ?? []);
+  const blocks = useMemo(() => (transcript && asked ? paragraphs(transcript.segments, JSON.parse(said) as (number | null)[]) : []), [transcript, asked, said]);
   const { repeats, refresh } = useRepeats(job.id, onError);
   const [marked, setMarked] = useState(fadeRepeats);
   const heard = useMemo(() => placeRepeats(blocks.map((b) => b.text), (marked && repeats?.repeats) || []), [blocks, repeats, marked]);
@@ -173,11 +180,12 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
     return () => highlight("heard", []);
   }, [heard, content]);
 
-  // Opened from a search: go to the line, and let the video start there
+  // Opened from a search: go to the line, and let the video start there. Only once, not when a speaker is corrected
+  const wentTo = useRef<number | null>(null);
   useEffect(() => {
-    const target = at === null ? null : (body.current?.children[blocks.findLastIndex((b) => b.start <= at + 0.05)] as HTMLElement | undefined);
+    const target = at === null || wentTo.current === at ? null : (body.current?.children[blocks.findLastIndex((b) => b.start <= at + 0.05)] as HTMLElement | undefined);
     if (!target) return;
-    const frame = requestAnimationFrame(() => scrollTo(target, true));
+    const frame = requestAnimationFrame(() => { wentTo.current = at; scrollTo(target, true); });
     return () => cancelAnimationFrame(frame);
   }, [at, blocks]);
 
@@ -205,7 +213,7 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
 
   const save = async (artifact: Artifact, extension: string) => {
     try {
-      const blob = await (await api.artifactContent(job.id, artifact.id)).blob();
+      const blob = await (await api.artifactContent(job.id, artifact.id, undefined, labels !== null)).blob();
       const url = URL.createObjectURL(blob);
       const anchor = Object.assign(document.createElement("a"), {
         href: url,
@@ -218,9 +226,10 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
     }
   };
 
+  const nameOf = (person: number) => labels?.people.find((p) => p.id === person)?.name;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(transcript!.text);
+      await navigator.clipboard.writeText(labels ? blocks.map(({ text, person }, i) => (person === null || blocks[i - 1]?.person === person ? text : `${nameOf(person)}: ${text}`)).join("\n\n") : transcript!.text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -252,6 +261,10 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
         </div>
         <h1 className="title">{titleOf(job)}</h1>
         <p className="under">{facts ?? "Opening the text"}</p>
+        {transcript && speakers && (
+          <Speakers jobId={job.id} found={speakers} lines={transcript.segments} length={last?.end ?? 0} shown={named} change={change}
+            onShow={(on) => { showSpeakers = on; setNamed(on); }} />
+        )}
         {transcript && repeats && (
           <WhatsNew found={repeats} length={last?.end ?? 0} marked={marked} onMark={(on) => { fadeRepeats = on; setMarked(on); }}
             onDownload={() => void api.downloadSearchModel().then(refresh, onError)} />
@@ -282,13 +295,17 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
           </div>
           {job.has_media && <Player job={job} video={video} startAt={at} onTime={setTime} onUnplayable={unplayable} />}
           <ol className="text" ref={body} lang={transcript.language === "unknown" ? undefined : transcript.language}>
-            {blocks.map(({ start }, i) => (
+            {blocks.map(({ start, person, segments }, i) => (
               <li key={i}>
                 {isYouTube(job) ? (
                   <a className="at" href={link(start)} target="_blank" rel="noreferrer" aria-label={`Watch from ${clock(start)} on YouTube`}>{clock(start)}</a>
                 ) : playable ? (
                   <button className="at" onClick={() => playFrom(start)} aria-label={`Play from ${clock(start)}`}>{clock(start)}</button>
                 ) : <span className="at">{clock(start)}</span>}
+                {labels && (
+                  <Speaker found={labels} person={person} again={i > 0 && blocks[i - 1]!.person === person}
+                    onChoose={(chosen) => void change(() => api.assignSpeaker(job.id, segments, chosen))} />
+                )}
                 <p dir="auto">{content[i]}</p>
                 {repeats && heard[i]?.length ? <Also parts={heard[i]} videos={repeats.videos} /> : null}
               </li>

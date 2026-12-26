@@ -14,10 +14,10 @@ from typing import Any, Callable, Dict, Optional
 
 from textora_engine.db.connection import DatabaseBackend
 from textora_engine.db.repositories import ArtifactRepository
-from textora_engine.domain.entities import ArtifactType, JobState
+from textora_engine.domain.entities import JobState
 from textora_engine.search import embedder
 from textora_engine.search.text import SHARED_WORDS, build_passages, split_lines, split_statements, split_words
-from textora_engine.storage.library import LibraryFiles
+from textora_engine.storage.library import LibraryFiles, read_segments
 
 logger = logging.getLogger("textora_engine.search")
 
@@ -142,29 +142,12 @@ class SearchIndexer:
             if self._stop_event.is_set():
                 break
             try:
-                self._add_video(row["id"], self._read_segments(self._find_segments(row["id"])))
+                self._add_video(row["id"], read_segments(self._artifacts, self._library, row["id"]))
                 added += 1
             except sqlite3.IntegrityError:
                 # The video was deleted, or another server added it, since the list was read
                 continue
         return added
-
-    def _find_segments(self, job_id: str) -> Optional[Path]:
-        files = [a for a in self._artifacts.list_by_job(job_id) if a.artifact_type == ArtifactType.SEGMENTS_JSON]
-        if not files:
-            return None
-        newest = max(files, key=lambda a: a.created_at)
-        path = self._library.find(newest) if self._library else None
-        return path if path and path.is_file() else Path(newest.storage_path)
-
-    @staticmethod
-    def _read_segments(path: Optional[Path]) -> list:
-        try:
-            data = json.loads(Path(path or "").read_text(encoding="utf-8"))
-            return [s for s in data["segments"] if isinstance(s, dict)]
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            logger.warning(f"No text to search in {path}: {e}")
-            return []
 
     def _add_video(self, job_id: str, segments: list) -> None:
         passages = build_passages(segments)

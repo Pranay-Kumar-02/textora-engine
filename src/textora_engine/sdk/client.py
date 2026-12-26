@@ -93,6 +93,18 @@ class JobsResource(_BaseResource):
         """Say when a video was made: "2024-05-31", "2024-05" or "2024". None takes your date back."""
         return self.client._request("PATCH", f"/v1/jobs/{job_id}", payload={"date": date})
 
+    def speakers(self, job_id: str) -> Dict[str, Any]:
+        """Who speaks in a video: the people, and the number of the person for each segment of the transcript."""
+        return self.client._request("GET", f"/v1/jobs/{job_id}/speakers")
+
+    def find_speakers(self, job_id: str) -> Dict[str, Any]:
+        """Start finding out who speaks in an uploaded video. The server downloads the free models once if needed."""
+        return self.client._request("POST", f"/v1/jobs/{job_id}/speakers")
+
+    def name_speaker(self, job_id: str, person: int, name: Optional[str]) -> Dict[str, Any]:
+        """Give a person a name. Two people with the same name become one. None takes the name away."""
+        return self.client._request("PATCH", f"/v1/jobs/{job_id}/speakers", payload={"person": person, "name": name})
+
     def list_artifacts(self, job_id: str) -> List[Dict[str, Any]]:
         return self.client._request("GET", f"/v1/jobs/{job_id}/artifacts")
 

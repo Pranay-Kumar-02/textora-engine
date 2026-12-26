@@ -99,19 +99,24 @@ export interface Paragraph {
   text: string;
   /** Where each spoken line is in the text, and from when it is heard. */
   lines: { start: number; from: number; to: number }[];
+  /** The first and the last of its segments. */
+  segments: [number, number];
+  person: number | null;
 }
 
-/** Join short caption lines into paragraphs, ending at a sentence where there is one. */
-export function paragraphs(segments: Transcript["segments"]): Paragraph[] {
+/** Join short caption lines into paragraphs, ending at a sentence where there is one, and where someone else speaks. */
+export function paragraphs(segments: Transcript["segments"], people: (number | null)[] = []): Paragraph[] {
   const result: Paragraph[] = [];
   let open = false;
-  for (const { start, text } of segments) {
+  for (const [i, { start, text }] of segments.entries()) {
     const last = result.at(-1);
-    if (open && last) last.text += " ";
-    else result.push({ start, text: "", lines: [] });
+    const person = people[i] ?? null;
+    if (open && last && last.person === person) last.text += " ";
+    else result.push({ start, text: "", lines: [], segments: [i, i], person });
     const current = result.at(-1)!;
     const from = current.text.length;
     current.text += text.trim();
+    current.segments[1] = i;
     current.lines.push({ start, from, to: current.text.length });
     const ended = /[.!?…。！？]["'”’)]?$/.test(text.trim());
     open = !((ended && current.text.length > 280) || current.text.length > 700);

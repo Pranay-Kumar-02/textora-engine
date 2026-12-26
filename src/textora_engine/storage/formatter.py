@@ -2,8 +2,9 @@
 Format generators for SRT, VTT, and JSON export.
 """
 
+from dataclasses import replace
 import json
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from textora_engine.models import RawTranscript, TranscriptSegment
 
@@ -68,6 +69,35 @@ def export_as_json(
         ],
     }
     return json.dumps(data, indent=2, ensure_ascii=False)
+
+
+def export_with_speakers(kind: str, data: Dict[str, Any], speakers: List[Optional[str]]) -> str:
+    """
+    Write a transcript with the name of the speaker. kind is "txt", "srt", "vtt" or "json", data is the content of
+    the transcript's JSON file, and speakers has a name for each of its segments, or None.
+    """
+    said = [
+        TranscriptSegment(s["text"].strip(), s["start"], s["end"] - s["start"], speaker=name)
+        for s, name in zip(data["segments"], speakers)
+    ]
+    if kind == "json":
+        segments = [{**s, "speaker": name} for s, name in zip(data["segments"], speakers)]
+        return json.dumps({**data, "segments": segments}, indent=2, ensure_ascii=False)
+    if kind == "vtt":
+        for s in said:
+            if s.speaker:
+                name = s.speaker.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                s.text = f"<v {name}>{s.text}"
+        return export_as_vtt(said)
+
+    turns: List[TranscriptSegment] = []
+    for s in said:
+        changed = not turns or turns[-1].speaker != s.speaker
+        if kind == "txt" and not changed:
+            turns[-1].text += f" {s.text}"
+        else:
+            turns.append(replace(s, text=f"{s.speaker}: {s.text}" if changed and s.speaker else s.text))
+    return export_as_srt(turns) if kind == "srt" else "\n\n".join(t.text for t in turns) + "\n"
 
 
 def format_timestamp_display(seconds: float) -> str:

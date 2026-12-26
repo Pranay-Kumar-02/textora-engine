@@ -18,6 +18,8 @@ textora app --phone
 
 This opens Textora on this computer as usual and shows a code. Scan it with your phone's camera, in the same Wi-Fi, and your videos open in the phone's browser. You can read, search, ask, and add videos. The work is still done by the computer, so it has to stay on.
 
+The **Android app** is the `.apk` file of the [latest release](https://github.com/Pranay-Kumar-02/textora-engine/releases/latest). Open it on the phone; Android asks whether you allow apps from this source, because it isn't in the Play Store. Then choose **Scan the code**. In the YouTube app, share a video and choose Textora to get its text.
+
 - A phone that connected once stays connected. To disconnect it, find its key with `textora keys list --output <your Textora folder>` and stop it with `textora keys revoke <key> --output <your Textora folder>`.
 - Codes that no phone used stop working when Textora stops.
 - Windows may ask whether Python may use the network. Allow it for private networks.

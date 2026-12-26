@@ -98,8 +98,11 @@
             <tr><th scope="row">See in which order to watch your videos</th><td>Not needed</td></tr>
             <tr><th scope="row">See what changed between older and newer videos</th><td>Not needed</td></tr>
             <tr><th scope="row">Ask your videos a question</th><td>Not needed</td></tr>
+            <tr><th scope="row">See who is speaking in your own videos</th><td>Not needed</td></tr>
+            <tr><th scope="row">Open Textora on your phone</th><td>Only your own Wi-Fi</td></tr>
             <tr><th scope="row">Install Textora</th><td>Once</td></tr>
             <tr><th scope="row">Get a speech model, about 150 MB for the default</th><td>Once for each model</td></tr>
+            <tr><th scope="row">Get the models that tell voices apart, about 95 MB</th><td>Once</td></tr>
             <tr><th scope="row">Get the model for search by meaning, about 135 MB</th><td>Once</td></tr>
             <tr><th scope="row">Get the model that writes answers, about 1.7 GB</th><td>Once</td></tr>
             <tr><th scope="row">Read a YouTube video</th><td>Every time</td></tr>
@@ -156,12 +159,17 @@ job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
         <ol class="steps">
           <li>
             <h3>Install Textora</h3>
-            <pre><code>python -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.1.0/textora_engine-0.1.0-py3-none-any.whl"</code></pre>
+            <pre><code>python -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.2.0/textora_engine-0.2.0-py3-none-any.whl"</code></pre>
           </li>
           <li>
             <h3>Start it</h3>
             <pre><code>python -m textora_engine app</code></pre>
             <p>Your browser opens with Textora.</p>
+          </li>
+          <li>
+            <h3>Open it on your phone</h3>
+            <pre><code>python -m textora_engine app --phone</code></pre>
+            <p>Scan the code it shows, in the same Wi-Fi. It opens in the phone's browser, or in the <a href="https://github.com/Pranay-Kumar-02/textora-engine/releases/latest">Android app</a>.</p>
           </li>
         </ol>
       </section>

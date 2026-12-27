@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#1c2224" />
+    <meta name="description" content="Install Textora on your own computer, for YouTube links, speakers, questions about your videos, a command line and an API." />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Install Textora</title>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="bar">
+      <a class="wordmark" href="../">Textora</a>
+      <nav aria-label="Main">
+        <a href="../#features">Features</a>
+        <a href="../developer/">Developer</a>
+        <a class="button plain" href="../app/">Open Textora</a>
+      </nav>
+    </header>
+    <main id="content" class="install-page">
+      <section class="band split first" aria-labelledby="install-title">
+        <div class="band-head">
+          <h1 id="install-title">Textora on your computer</h1>
+          <p>The website works without this. Install Textora if you also want YouTube links, speaker names, answers to questions about your videos, a command line or an API.</p>
+          <p>You need Python 3.10 or newer. Run these in a terminal.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Install Textora</h3>
+            <pre><code>python -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.2.0/textora_engine-0.2.0-py3-none-any.whl"</code></pre>
+          </li>
+          <li>
+            <h3>Start it</h3>
+            <pre><code>python -m textora_engine app</code></pre>
+            <p>Your browser opens with Textora.</p>
+          </li>
+          <li>
+            <h3>Open it on your phone</h3>
+            <pre><code>python -m textora_engine app --phone</code></pre>
+            <p>Scan the code it shows, in the same Wi-Fi. It opens in the phone's browser, or in the <a href="https://github.com/Pranay-Kumar-02/textora-engine/releases/latest">Android app</a>.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="band split" aria-labelledby="offline-title">
+        <div class="band-head">
+          <h2 id="offline-title">When it needs the internet</h2>
+          <p>There's no account and no paid service behind it. Once a speech model is on your computer, your own videos work with the network unplugged.</p>
+        </div>
+        <table>
+          <thead><tr><th scope="col">What you do</th><th scope="col">Internet</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Turn your own video files into text</th><td>Not needed</td></tr>
+            <tr><th scope="row">Read, search, play and download</th><td>Not needed</td></tr>
+            <tr><th scope="row">See what a video says that your others don't</th><td>Not needed</td></tr>
+            <tr><th scope="row">See in which order to watch your videos</th><td>Not needed</td></tr>
+            <tr><th scope="row">See what changed between older and newer videos</th><td>Not needed</td></tr>
+            <tr><th scope="row">Ask your videos a question</th><td>Not needed</td></tr>
+            <tr><th scope="row">See who is speaking in your own videos</th><td>Not needed</td></tr>
+            <tr><th scope="row">Open Textora on your phone</th><td>Only your own Wi-Fi</td></tr>
+            <tr><th scope="row">Install Textora</th><td>Once</td></tr>
+            <tr><th scope="row">Get a speech model, about 150 MB for the default</th><td>Once for each model</td></tr>
+            <tr><th scope="row">Get the models that tell voices apart, about 95 MB</th><td>Once</td></tr>
+            <tr><th scope="row">Get the model for search by meaning, about 135 MB</th><td>Once</td></tr>
+            <tr><th scope="row">Get the model that writes answers, about 1.7 GB</th><td>Once</td></tr>
+            <tr><th scope="row">Read a YouTube video</th><td>Every time</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="band" id="developers" aria-labelledby="developers-title">
+        <div class="band-head">
+          <h2 id="developers-title">Build on it</h2>
+          <p>The app is one way in. The same engine has a command line, a web API and a Python client, and keeps a record of how each file was made.</p>
+        </div>
+        <div class="ways">
+          <div class="way">
+            <h3>Command line</h3>
+            <p>Work through one video or a whole list.</p>
+            <pre><code>textora-engine extract ./lecture.mp4 --output ./texts --export-srt</code></pre>
+          </div>
+          <div class="way">
+            <h3>Web API</h3>
+            <p>Send jobs from any language, with a key for each team.</p>
+            <pre><code>curl -X POST http://127.0.0.1:8000/v1/jobs \
+  -H "X-API-Key: $TEXTORA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"source_uri": "https://youtu.be/jNQXAC9IVRw"}'</code></pre>
+          </div>
+          <div class="way">
+            <h3>Python</h3>
+            <p>The client needs no extra packages.</p>
+            <pre><code>from textora_engine.sdk import TextoraClient
+
+client = TextoraClient("http://127.0.0.1:8000", api_key="...")
+job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <p>Textora is free under the MIT license. This website also contains <a href="https://github.com/dkaraush/tinyasr">TinyASR</a>, so as a whole it is under the <a href="https://github.com/Pranay-Kumar-02/textora-engine/tree/main/web/src/local/tinyasr">GPL, version 3 or later</a>. <a href="https://github.com/Pranay-Kumar-02/textora-engine">Read the code or report a problem on GitHub</a>.</p>
+      <p>Made by <a href="../developer/">Pranay Kumar Vonamala</a>.</p>
+      <p>Lighting and wood texture from <a href="https://polyhaven.com">Poly Haven</a>.</p>
+    </footer>
+    <script type="module" src="/site/install.ts"></script>
+  </body>
+</html>

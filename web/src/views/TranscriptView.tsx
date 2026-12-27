@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Artifact, type Job, type Repeat, type Transcript } from "../api";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, local, type Artifact, type Job, type Repeat, type Transcript } from "../api";
 import { copyText, saveFile } from "../device";
-import { clock, isYouTube, languageName, momentLink, paragraphs, titleOf } from "../format";
+import { clock, isYouTube, languageName, momentLink, paragraphs, THINGS, titleOf } from "../format";
 import { inView, scrollTo } from "../motion";
 import { DeleteVideo } from "./DeleteVideo";
 import { Player } from "./Player";
 import { Speaker, Speakers, useSpeakers } from "./Speakers";
 import { useRepeats, WhatsNew } from "./WhatsNew";
+
+// Only in the version that runs inside the browser
+const Editor = import.meta.env.MODE !== "public" ? null : lazy(() => import("../local/Editor"));
+const Chapters = import.meta.env.MODE !== "public" ? null : lazy(() => import("../local/Chapters"));
+const Languages = import.meta.env.MODE !== "public" ? null : lazy(() => import("../local/Languages"));
+const TakeOut = import.meta.env.MODE !== "public" ? null : lazy(() => import("../local/TakeOut"));
 
 const DOWNLOADS: [Artifact["artifact_type"], string, string][] = [
   ["TRANSCRIPT_TXT", "Text", "txt"],
@@ -95,6 +101,22 @@ function Also({ parts, videos }: { parts: Part[]; videos: Job[] }) {
   );
 }
 
+/** A name that can be changed by clicking it. */
+function Title({ job, onError }: { job: Job; onError: (error: unknown) => void }) {
+  const [name, setName] = useState(titleOf(job));
+  return (
+    <h1 className="title">
+      <input className="rename" aria-label="Name of this text" maxLength={200} value={name} onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        onBlur={() => {
+          const next = name.trim();
+          if (!next) setName(titleOf(job));
+          else if (next !== titleOf(job)) local!.rename(job.id, next).catch(onError);
+        }} />
+    </h1>
+  );
+}
+
 interface Props {
   job: Job;
   /** The moment to open the text at, in seconds. */
@@ -114,6 +136,10 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
   const video = useRef<HTMLVideoElement>(null);
   const [playable, setPlayable] = useState(job.has_media);
   const [time, setTime] = useState(at);
+  const [editing, setEditing] = useState(false);
+  const [version, setVersion] = useState(0);
+  const leaving = useRef(false);
+  const [picture, setPicture] = useState(false);
   const unplayable = useCallback(() => setPlayable(false), []);
 
   useEffect(() => {
@@ -124,9 +150,11 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
       const data = files.find((f) => f.artifact_type === "SEGMENTS_JSON");
       if (!data) throw new Error("The transcript file is missing on the server.");
       setTranscript((await (await api.artifactContent(job.id, data.id, abort.signal)).json()) as Transcript);
+      // Not before the new text is here, because the old one may say what was just hidden
+      if (leaving.current) { leaving.current = false; setEditing(false); }
     })().catch(onError);
     return () => abort.abort();
-  }, [job.id, onError]);
+  }, [job.id, onError, version]);
 
   const { speakers, asked, change } = useSpeakers(job.id, onError);
   const [named, setNamed] = useState(showSpeakers);
@@ -248,26 +276,36 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
     <article className={job.has_media ? "reader with-video" : "reader"}>
       <header>
         <div className="top">
-          <a className="back" href="#/">All videos</a>
+          <a className="back" href="#/">All {THINGS}</a>
           <div className="top-actions">
-            <a className="back" href={`#/ask/in/${job.id}`}>Ask this video</a>
+            {!local && <a className="back" href={`#/ask/in/${job.id}`}>Ask this video</a>}
             {canDelete && <DeleteVideo job={job} onDeleted={onDeleted} onDelete={closeVideo} />}
           </div>
         </div>
-        <h1 className="title">{titleOf(job)}</h1>
+        {local ? <Title job={job} onError={onError} /> : <h1 className="title">{titleOf(job)}</h1>}
         <p className="under">{facts ?? "Opening the text"}</p>
+        {transcript && Languages && <Suspense><Languages jobId={job.id} onError={onError} onShown={() => { setVersion((v) => v + 1); void change(async () => undefined); }} /></Suspense>}
         {transcript && speakers && (
           <Speakers jobId={job.id} found={speakers} lines={transcript.segments} length={last?.end ?? 0} shown={named} change={change}
             onShow={(on) => { showSpeakers = on; setNamed(on); }} />
         )}
-        {transcript && repeats && (
+        {transcript && Chapters && (
+          <Suspense>
+            <Chapters key={version} jobId={job.id} length={last?.end ?? 0} onError={onError} onGo={(seconds) => {
+              if (playable) playFrom(seconds);
+              const target = body.current?.children[Math.max(0, blocks.findLastIndex((b) => b.start <= seconds + 0.05))] as HTMLElement | undefined;
+              if (target) scrollTo(target);
+            }} />
+          </Suspense>
+        )}
+        {transcript && repeats && !local && (
           <WhatsNew found={repeats} length={last?.end ?? 0} marked={marked} onMark={(on) => { fadeRepeats = on; setMarked(on); }}
             onDownload={() => void api.downloadSearchModel().then(refresh, onError)} />
         )}
       </header>
       {transcript && (
         <>
-          <div className="tools">
+          {!editing && <div className="tools">
             <div className="find">
               <label htmlFor="find">Find in this text</label>
               <div className="joined">
@@ -280,16 +318,27 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
             </div>
             <div className="take">
               <button className="button" onClick={copy}>{copied ? "Copied" : "Copy text"}</button>
-              {DOWNLOADS.map(([type, name, extension]) => {
+              {local && <button className="button plain" onClick={() => {
+                // Corrections go into the original, and a translation follows it
+                void local!.show(job.id, null).then(() => { setVersion((v) => v + 1); setEditing(true); }, onError);
+              }}>Edit</button>}
+              {TakeOut && <Suspense><TakeOut job={job} withNames={labels !== null} hasPicture={picture} onError={onError} /></Suspense>}
+              {!local && DOWNLOADS.map(([type, name, extension]) => {
                 const artifact = artifacts.find((a) => a.artifact_type === type);
                 return artifact && (
                   <button key={type} className="button plain" onClick={() => void save(artifact, extension)} aria-label={`Download ${name}`}>{extension.toUpperCase()}</button>
                 );
               })}
             </div>
-          </div>
-          {job.has_media && <Player job={job} video={video} startAt={at} onTime={setTime} onUnplayable={unplayable} />}
-          <ol className="text" ref={body} lang={transcript.language === "unknown" ? undefined : transcript.language}>
+          </div>}
+          {job.has_media && <Player job={job} video={video} startAt={at} onTime={setTime} onUnplayable={unplayable} onPicture={setPicture} />}
+          {editing && Editor ? (
+            <Suspense>
+              <Editor jobId={job.id} name={titleOf(job).replace(/[\\/:*?"<>|]/g, "")} video={video} hasMedia={job.has_media} canPlay={playable} hasPicture={picture} time={time} onError={onError}
+                onPlay={(seconds) => { if (video.current?.paused) video.current.currentTime = seconds; }}
+                onDone={() => { leaving.current = true; setVersion((v) => v + 1); }} />
+            </Suspense>
+          ) : <ol className="text" ref={body} lang={transcript.language === "unknown" ? undefined : transcript.language}>
             {blocks.map(({ start, person, segments }, i) => (
               <li key={i}>
                 {isYouTube(job) ? (
@@ -305,7 +354,7 @@ export function TranscriptView({ job, at, canDelete, onDeleted, onError }: Props
                 {repeats && heard[i]?.length ? <Also parts={heard[i]} videos={repeats.videos} /> : null}
               </li>
             ))}
-          </ol>
+          </ol>}
         </>
       )}
     </article>

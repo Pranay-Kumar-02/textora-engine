@@ -498,13 +498,15 @@ export function createDeck(canvas: HTMLCanvasElement, { still, onReady, paper, p
     scene.environment = texture;
     scene.environmentRotation.y = 0.9;
   });
-  manager.onLoad = () => {
+  const begin = () => {
     if (disposed) return;
     ready = true;
     onReady();
     // The one opening move: the lights come up as the machine turns to face you
     gsap.to(shown, { light: 1, yaw: -0.36, duration: still ? 0 : 1.8, ease: "power3.out", onUpdate: touch, onComplete: touch });
   };
+  // Compiled beside the page where the browser can do that, so the first picture does not hold it up
+  manager.onLoad = () => { if (!disposed) void renderer.compileAsync(scene, camera).then(begin, begin); };
   gsap.ticker.add(tick);
 
   return {

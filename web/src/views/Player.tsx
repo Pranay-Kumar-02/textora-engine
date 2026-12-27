@@ -7,14 +7,17 @@ interface Props {
   startAt: number | null;
   onTime: (seconds: number) => void;
   onUnplayable: () => void;
+  onPicture: (has: boolean) => void;
 }
 
-export function Player({ job, video, startAt, onTime, onUnplayable }: Props) {
+export function Player({ job, video, startAt, onTime, onUnplayable, onPicture }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => api.mediaLink(job.id).then(setUrl, () => { setFailed(true); onUnplayable(); }), [job.id, onUnplayable]);
   useEffect(() => void load(), [load]);
+  // Files from the browser's own storage are held in memory until then
+  useEffect(() => () => { if (url?.startsWith("blob:")) URL.revokeObjectURL(url); }, [url]);
 
   useEffect(() => {
     const element = video.current;
@@ -42,7 +45,7 @@ export function Player({ job, video, startAt, onTime, onUnplayable }: Props) {
   return (
     <div className="player">
       <video ref={video} src={url ?? undefined} controls playsInline preload="metadata" aria-label="Uploaded video"
-        onError={recover} onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)} onSeeked={(e) => onTime(e.currentTarget.currentTime)} />
+        onLoadedMetadata={(e) => onPicture(e.currentTarget.videoWidth > 0)} onError={recover} onTimeUpdate={(e) => onTime(e.currentTarget.currentTime)} onSeeked={(e) => onTime(e.currentTarget.currentTime)} />
     </div>
   );
 }

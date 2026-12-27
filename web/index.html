@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1c2224" />
-    <meta name="description" content="Textora turns video files and YouTube links into text you can read, search and download. Free, open source, and it runs on your own computer." />
+    <meta name="description" content="Turn video, sound and recordings into text and subtitles. Free, open source, without an account, and your files never leave your device." />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Textora: read what your videos say" />
-    <meta property="og:description" content="Free, open-source video to text that runs on your own computer." />
+    <meta property="og:description" content="Turn video, sound and recordings into text and subtitles, free and on your own device." />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <!--app--><script src="/enter.js"></script><!--/app-->
     <title>Textora: read what your videos say</title>
@@ -18,11 +18,12 @@
       <a class="wordmark" href="#top">Textora</a>
       <nav aria-label="Main">
         <a href="#example">Example</a>
-        <a href="#developers">API</a>
+        <!--app--><a href="#developers">API</a><!--/app--><!--public--><a href="#features">Features</a>
+        <a class="keep" href="install/">Install</a><!--/public-->
         <a href="developer/">Developer</a>
         <a href="https://github.com/Pranay-Kumar-02/textora-engine">GitHub</a>
         <!--app--><a class="button plain" href="/app/">Open Textora</a><!--/app-->
-        <!--public--><a class="button plain" href="#install">Install</a><!--/public-->
+        <!--public--><a class="button plain" href="app/">Open Textora</a><!--/public-->
       </nav>
     </header>
 
@@ -32,18 +33,22 @@
         <section class="beat">
           <div class="beat-copy">
             <h1>Read what your videos say</h1>
-            <p class="lede">Textora turns video files and YouTube links into text with the time of every line. It's free, open source, and runs on your own computer.</p>
+            <!--app--><p class="lede">Textora turns video files and YouTube links into text with the time of every line. It's free, open source, and runs on your own computer.</p><!--/app--><!--public--><p class="lede">Turn video, sound and recordings into text and subtitles. Free, without an account, and your files never leave your device.</p><!--/public-->
             <div class="actions">
               <!--app--><a class="button" href="/app/">Open Textora</a><!--/app-->
-              <!--public--><a class="button" href="#install">Install Textora</a><!--/public-->
-              <a class="button plain" href="#example">See an example</a>
+              <!--app--><a class="button plain" href="#example">See an example</a><!--/app-->
+              <!--public--><div class="begin"><button type="button" class="button">Choose a file</button><input type="file" hidden multiple accept="video/*,audio/*,.mkv,.flac,.opus,.srt,.vtt" /></div>
+              <a class="button plain" href="app/">Record or open the app</a><!--/public-->
             </div>
+            <!--public--><p class="under" id="begin-note">Or drop a video, sound or subtitle file anywhere on this page.</p><!--/public-->
           </div>
         </section>
         <section class="beat">
           <div class="beat-copy">
-            <h2>It listens on your computer</h2>
-            <p>Textora takes the sound out of your video and gives it to a speech model that runs on the same machine. The video isn't sent anywhere.</p>
+            <!--app--><h2>It listens on your computer</h2>
+            <p>Textora takes the sound out of your video and gives it to a speech model that runs on the same machine. The video isn't sent anywhere.</p><!--/app-->
+            <!--public--><h2>It listens in your browser</h2>
+            <p>Textora takes the sound out of your video and gives it to a speech model that runs on your own device. The video isn't sent anywhere.</p><!--/public-->
           </div>
         </section>
         <section class="beat">
@@ -55,7 +60,8 @@
         <section class="beat">
           <div class="beat-copy">
             <h2>Then the text is yours</h2>
-            <p>Read it next to the video, search all your videos at once, ask them a question, copy the text, or save it as text, subtitles or data. YouTube videos with captions skip the listening, so they usually take seconds.</p>
+            <!--app--><p>Read it next to the video, search all your videos at once, ask them a question, copy the text, or save it as text, subtitles or data. YouTube videos with captions skip the listening, so they usually take seconds.</p><!--/app-->
+            <!--public--><p>Read it next to the video, correct it, search all your texts at once, and take it with you as a document, subtitles, or a video with the words in the picture.</p><!--/public-->
           </div>
         </section>
       </div>
@@ -84,6 +90,7 @@
         </div>
       </section>
 
+      <!--app-->
       <section class="band split" aria-labelledby="offline-title">
         <div class="band-head">
           <h2 id="offline-title">When it needs the internet</h2>
@@ -139,6 +146,7 @@ job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
           </div>
         </div>
       </section>
+      <!--/app-->
 
       <!--app-->
       <section class="band" aria-labelledby="open-title">
@@ -151,33 +159,93 @@ job = client.jobs.create("https://youtu.be/jNQXAC9IVRw")</code></pre>
       <!--/app-->
 
       <!--public-->
-      <section class="band split" id="install" aria-labelledby="install-title">
+      <section class="band" id="features" aria-labelledby="features-title">
         <div class="band-head">
-          <h2 id="install-title">Install it</h2>
-          <p>You need Python 3.10 or newer. Run these in a terminal.</p>
+          <h2 id="features-title">Everything it does, free</h2>
+          <p>No account, no limits on minutes, no watermark. All of this works right here in the browser.</p>
         </div>
-        <ol class="steps">
-          <li>
-            <h3>Install Textora</h3>
-            <pre><code>python -m pip install "textora-engine[app] @ https://github.com/Pranay-Kumar-02/textora-engine/releases/download/v0.2.0/textora_engine-0.2.0-py3-none-any.whl"</code></pre>
-          </li>
-          <li>
-            <h3>Start it</h3>
-            <pre><code>python -m textora_engine app</code></pre>
-            <p>Your browser opens with Textora.</p>
-          </li>
-          <li>
-            <h3>Open it on your phone</h3>
-            <pre><code>python -m textora_engine app --phone</code></pre>
-            <p>Scan the code it shows, in the same Wi-Fi. It opens in the phone's browser, or in the <a href="https://github.com/Pranay-Kumar-02/textora-engine/releases/latest">Android app</a>.</p>
-          </li>
-        </ol>
+        <div class="ways">
+          <div class="does">
+            <h3>Get the text</h3>
+            <ul>
+              <li><strong>Video and sound files</strong><span>MP4, MOV, MKV, WebM, AVI, MP3, M4A, WAV, FLAC, OGG and more, one or many at once</span></li>
+              <li><strong>Record your voice</strong><span>Speak, or record a talk in the room</span></li>
+              <li><strong>Record a tab</strong><span>A lecture, a video or a call that plays in another tab, in Chrome and Edge</span></li>
+              <li><strong>Bring subtitles</strong><span>Open an SRT or VTT file to correct, move or convert it</span></li>
+              <li><strong>Over 90 languages</strong><span>Textora hears which one it is, or you choose it</span></li>
+              <li><strong>Into English</strong><span>Write in English what is said in another language</span></li>
+              <li><strong>Who is speaking</strong><span>Tells voices apart, and you give them names. It can mix up voices that sound alike</span></li>
+            </ul>
+          </div>
+          <div class="does">
+            <h3>Correct it</h3>
+            <ul>
+              <li><strong>Edit next to the video</strong><span>Click a line and the video goes to that moment</span></li>
+              <li><strong>Split and join lines</strong><span>With Enter and Backspace, and undo for everything</span></li>
+              <li><strong>Find and replace</strong><span>Fix a name everywhere at once</span></li>
+              <li><strong>Check the doubtful words</strong><span>Marks the words the model was unsure about, in English and with "Accurate" in 24 more languages. Hear each one, and correct it or go on with Enter</span></li>
+              <li><strong>Remove um and uh</strong><span>From the whole text in one click</span></li>
+              <li><strong>Move all times</strong><span>For subtitles that come too early or too late</span></li>
+              <li><strong>Reading speed</strong><span>Shows subtitles that go by too fast to read</span></li>
+            </ul>
+          </div>
+          <div class="does">
+            <h3>Find things</h3>
+            <ul>
+              <li><strong>Search everything</strong><span>All your texts at once, and go to the moment it was said</span></li>
+              <li><strong>Exact words</strong><span>Put them in quotes to find them in that order</span></li>
+              <li><strong>Search by meaning</strong><span>Finds a moment that says the same in other words, even in another language</span></li>
+              <li><strong>Chapters</strong><span>Shows where the topic changes, ready to paste under a YouTube video</span></li>
+              <li><strong>Follow along</strong><span>The line that is being said is marked in the text</span></li>
+            </ul>
+          </div>
+          <div class="does">
+            <h3>Take it with you</h3>
+            <ul>
+              <li><strong>In other languages</strong><span>From English into Spanish, French, German and Dutch, with subtitles</span></li>
+              <li><strong>Word and Markdown</strong><span>Paragraphs with times, for documents, Notion and Obsidian</span></li>
+              <li><strong>Subtitles</strong><span>SRT and VTT, folded to two lines</span></li>
+              <li><strong>Cut the video by its text</strong><span>Choose words and they are gone from the video too. Cut every um and long pause in one click</span></li>
+              <li><strong>Private details</strong><span>Finds phone numbers, emails and the names you type, makes them black in the text and puts a tone over them in the sound. It can miss some</span></li>
+              <li><strong>Video with subtitles</strong><span>An MP4 with the text drawn into the picture</span></li>
+              <li><strong>Print or PDF</strong><span>Clean pages, without buttons</span></li>
+              <li><strong>CSV, JSON, LRC and TXT</strong><span>For spreadsheets, code, music players and everything else</span></li>
+              <li><strong>Everything at once</strong><span>All your texts in one ZIP</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="band split" aria-labelledby="private-title">
+        <div class="band-head">
+          <h2 id="private-title">Your files stay with you</h2>
+          <p>There is no Textora server to send them to. The browser downloads a speech model once, then does the listening itself.</p>
+        </div>
+        <table>
+          <thead><tr><th scope="col">What you do</th><th scope="col">Internet</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Turn files and recordings into text</th><td>Your files aren't sent</td></tr>
+            <tr><th scope="row">Read, search, correct and download</th><td>Your texts aren't sent</td></tr>
+            <tr><th scope="row">Get a speech model, about 101 MB for fast English, 40 MB for other languages, 402 MB for the accurate one, up to 564 MB for the largest</th><td>Once for each model</td></tr>
+            <tr><th scope="row">Get the models for speakers, 95 MB, for meaning and chapters, 135 MB, or for translation, 110 MB</th><td>Once, and only if you use it</td></tr>
+            <tr><th scope="row">Come back later</th><td>Not needed, it opens and works without internet</td></tr>
+            <tr><th scope="row">Keep a text</th><td>In this browser, until you delete it or clear its data</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="band" aria-labelledby="more-title">
+        <div class="band-head">
+          <h2 id="more-title">More on your own computer</h2>
+          <p>A website can't read YouTube links. The installed version can. It also answers questions about your videos, and shows what changed between older and newer ones.</p>
+          <a class="button plain" href="install/">Install Textora</a>
+        </div>
       </section>
       <!--/public-->
     </main>
 
     <footer class="foot">
-      <p>Textora is free under the MIT license. <a href="https://github.com/Pranay-Kumar-02/textora-engine">Read the code or report a problem on GitHub</a>.</p>
+      <p>Textora is free under the MIT license.<!--public--> This website also contains <a href="https://github.com/dkaraush/tinyasr">TinyASR</a>, so as a whole it is under the <a href="https://github.com/Pranay-Kumar-02/textora-engine/tree/main/web/src/local/tinyasr">GPL, version 3 or later</a>.<!--/public--> <a href="https://github.com/Pranay-Kumar-02/textora-engine">Read the code or report a problem on GitHub</a>.</p>
       <p>Made by <a href="developer/">Pranay Kumar Vonamala</a>.</p>
       <p>Lighting and wood texture from <a href="https://polyhaven.com">Poly Haven</a>.</p>
     </footer>

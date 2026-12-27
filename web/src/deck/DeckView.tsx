@@ -14,7 +14,9 @@ export function DeckView({ running, progress }: DeckState) {
     const element = canvas.current!;
     let gone = false;
     let stop = () => {};
-    import("./scene")
+    // The machine keeps the browser busy while it is built, so the page and its buttons come first
+    new Promise<void>((begin) => ("requestIdleCallback" in window ? requestIdleCallback(() => begin(), { timeout: 2000 }) : setTimeout(begin, 300)))
+      .then(() => import("./scene"))
       .then(({ createDeck }) => {
         if (gone) return;
         const scene = createDeck(element, { still: reducedMotion(), onReady: () => setReady(true) });

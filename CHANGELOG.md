@@ -2,6 +2,16 @@
 
 ## Not released yet
 
+- **Textora works in the browser**: the website turns video, sound and recordings into text itself, with nothing to install. The work happens on the visitor's device, and no file is uploaded.
+- English is recognized by a small, fast model (about 101 MB) on several processor cores. A five-minute meeting took about 19 seconds on the laptop it was measured on, first start included, without the download.
+- "Accurate" uses a much better model (Parakeet Ultra, about 402 MB) for English and 24 other European languages when the browser can use the graphics chip. In a real five-minute meeting it made 15.8 % word errors, against 19.5 % with "Fast" and 18.9 % with the model before it, and is several times faster than that one.
+- 74 more languages, among them Hindi, Telugu, Tamil, Arabic, Spanish, French, German, Chinese and Japanese, have small, fast models of about 30 to 40 MB, and the spoken language is found by itself. They use TinyASR, which is under the GPL, so the website as a whole is too. The installed version stays under the MIT license.
+- On the website: record the microphone, the sound of a tab or both sides of a call, correct the text and its times, and save it as TXT, Word, SRT, VTT, Markdown, CSV, LRC, JSON or PDF, or as a video with the subtitles in the picture.
+- **Cut a video by its text**: choose words, every "um" or long pauses, and save a new video without them, with subtitles that fit. The original stays as it is.
+- **Hide private details**: finds phone and card numbers, email addresses, links and names you type. They become black in every text you save, and a tone in the sound. It can miss some, so check the result before you share it. The picture and the names of speakers are not changed.
+- **Check words**: marks the words the model was unsure about, in English and, with "Accurate", in 24 other European languages. In a real meeting that was every tenth word, with about 4 in 10 of the mistakes among them.
+- Also on the website: who is speaking, search by meaning, chapters, translation from English into Spanish, French, German and Dutch, and use without internet after the first visit.
+- Installing has its own page in the menu.
 - The tape machine appears sooner on a slow connection: its files are about 0.5 MB instead of 2.8 MB.
 
 ## 0.2.0 (2026-12-27)

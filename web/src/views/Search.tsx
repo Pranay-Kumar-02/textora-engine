@@ -1,8 +1,8 @@
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Job, type Moment, type SearchStatus, type Snippet, type VideoMatch } from "../api";
-import { clock, momentLink, titleOf } from "../format";
+import { api, local, type Job, type Moment, type SearchStatus, type Snippet, type VideoMatch } from "../api";
+import { clock, momentLink, THINGS, titleOf } from "../format";
 import { reducedMotion } from "../motion";
 
 const PAGE = 20;
@@ -161,8 +161,8 @@ export function Search({ initial, onError }: { initial: string; onError: (error:
   return (
     <article className="reader search">
       <header>
-        <a className="back" href="#/">All videos</a>
-        <h1 className="title">Search your videos</h1>
+        <a className="back" href="#/">All {THINGS}</a>
+        <h1 className="title">Search your {THINGS}</h1>
       </header>
       <form role="search" onSubmit={(e) => { e.preventDefault(); setQuery(text.trim()); }}>
         <label htmlFor="search">Find where something was said</label>
@@ -171,15 +171,15 @@ export function Search({ initial, onError }: { initial: string; onError: (error:
         <p id="search-help" className="soft">Put words in "quotes" to find them exactly in that order.</p>
       </form>
 
-      {status?.finished_videos === 0 && <p className="empty">There is nothing to search yet. <a href="#/">Add a video</a> first.</p>}
+      {status?.finished_videos === 0 && <p className="empty">There is nothing to search yet. <a href="#/">{local ? "Add something" : "Add a video"}</a> first.</p>}
 
       {query && found && (
         <section aria-labelledby="said-title">
-          <h2 id="said-title">Said in your videos</h2>
+          <h2 id="said-title">{`Said in your ${THINGS}`}</h2>
           <p className="soft" role="status">
             {found.video_count
-              ? `${found.truncated ? "More than " : ""}${count(found.moment_count, "moment", "moments")} in ${count(found.video_count, "video", "videos")}`
-              : `These words aren't said together in any video. Check the spelling, or try fewer words.`}
+              ? `${found.truncated ? "More than " : ""}${count(found.moment_count, "moment", "moments")} in ${count(found.video_count, THINGS.slice(0, -1), THINGS)}`
+              : `These words aren't said together in any ${THINGS.slice(0, -1)}. Check the spelling, or try fewer words.`}
           </p>
           {found.videos.map((match) => <Video key={`${match.job.id} ${found.query}`} match={match} query={found.query} onError={onError} />)}
           {found.videos.length < found.video_count && (

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { api, ApiError, getKey, setKey, type Job, type Session } from "./api";
+import { api, ApiError, local, getKey, setKey, type Job, type Session } from "./api";
 import { DeckView } from "./deck/DeckView";
 import { isActive, titleOf } from "./format";
 import { returnToPlace } from "./place";
@@ -13,6 +13,15 @@ import { Progress } from "./views/Progress";
 import { Search } from "./views/Search";
 import { ThenVsNow } from "./views/ThenVsNow";
 import { TranscriptView } from "./views/TranscriptView";
+
+// Only the public website has this. The version with a server never loads it
+const loadStudio = import.meta.env.MODE !== "public" ? null : () => import("./local/Studio");
+const Studio = loadStudio && lazy(loadStudio);
+// Fetched at once, so the buttons are there before the 3D machine is
+void loadStudio?.().catch(() => undefined);
+
+/** The public website can be in a subdirectory, and the app is one step below its front page. */
+const HOME = local ? "../" : "/";
 
 interface Route {
   jobId: string | null;
@@ -158,9 +167,9 @@ export function App() {
     document.title = job ? `${titleOf(job)} | Textora` : route.path ? "Learning path | Textora" : route.then !== null ? "Then vs now | Textora" : route.ask ? "Ask | Textora" : route.search !== null ? "Search | Textora" : "Textora";
   }, [job, route.search, route.ask, route.path, route.then]);
 
-  const added = (next: Job) => {
+  const added = (next: Job, open = true) => {
     setJobs((all) => [next, ...(all ?? []).filter((j) => j.id !== next.id)]);
-    openJob(next.id);
+    if (open) openJob(next.id);
   };
 
   const deleted = (gone: Job) => {
@@ -178,10 +187,12 @@ export function App() {
       <header className="bar">
         <a className="wordmark" href="#/">Textora</a>
         <nav aria-label="Main">
-          {session && <a href="#/ask">Ask</a>}
+          {local && <a href="#/">Your texts</a>}
+          {session && !local && <a href="#/ask">Ask</a>}
           {session && <a href="#/search">Search</a>}
-          <a href="/?about">About</a>
-          <a href="/developer/">Developer</a>
+          <a href={`${HOME}?about`}>About</a>
+          <a href={`${HOME}developer/`}>Developer</a>
+          {local && <a href={`${HOME}install/`}>Install</a>}
           {session?.requires_key && getKey() && (
             <button className="quiet" onClick={() => { setKey(null); setSession(null); setJobs(null); setNeedsKey(true); }}>
               Sign out
@@ -221,12 +232,12 @@ export function App() {
                 ) : jobId ? (
                   job && <Progress key={job.id} job={job} canSubmit={session?.can_submit ?? false} canDelete={session?.can_delete ?? false} onAdded={added} onDeleted={deleted} onError={fail} />
                 ) : (
-                  session && <Intake key={route.add} session={session} initialLink={route.add ?? ""} onAdded={added} />
+                  session && Studio ? <Suspense><Studio session={session} onAdded={added} /></Suspense> : session && <Intake key={route.add} session={session} initialLink={route.add ?? ""} onAdded={added} />
                 )}
               </div>
               <DeckView running={running} progress={running ? (current?.progress ?? null) : null} />
             </section>
-            {!jobId && jobs && <Library jobs={jobs} canSubmit={session?.can_submit ?? false} />}
+            {!jobId && jobs && <Library jobs={jobs} canSubmit={session?.can_submit ?? false} onError={fail} />}
           </>
         )}
       </main>

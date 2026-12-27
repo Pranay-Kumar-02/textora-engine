@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "paths": { "#engine": ["./src/server.ts"] },
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",

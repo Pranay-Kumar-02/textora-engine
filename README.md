@@ -1,12 +1,14 @@
 # Textora
 
-**Read what your videos say.** Textora turns YouTube links and video files into text that you can read, search, and ask questions about. It is free, open source, and runs on your own computer.
+**Read what your videos say.** Textora turns video, sound and recordings into text that you can read, search, correct and take with you. It is free and open source, and your files never leave your device.
 
-**[Visit the website](https://pranay-kumar-02.github.io/textora-engine/)** · [Install](#install) · [Android app](https://github.com/Pranay-Kumar-02/textora-engine/releases/latest) · [Guide](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/docs/guide.md)
+**[Use it in your browser](https://pranay-kumar-02.github.io/textora-engine/)** · [Install it for more](#install) · [Android app](https://github.com/Pranay-Kumar-02/textora-engine/releases/latest) · [Guide](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/docs/guide.md)
 
 [![Latest release](https://img.shields.io/github/v/release/Pranay-Kumar-02/textora-engine?color=c98a2b)](https://github.com/Pranay-Kumar-02/textora-engine/releases/latest) [![Tests](https://github.com/Pranay-Kumar-02/textora-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Pranay-Kumar-02/textora-engine/actions/workflows/ci.yml) [![MIT license](https://img.shields.io/badge/license-MIT-4a5a5e)](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/LICENSE)
 
 [![The Textora website: the words "Read what your videos say" next to a realistic 3D tape machine](https://raw.githubusercontent.com/Pranay-Kumar-02/textora-engine/main/docs/images/website.webp)](https://pranay-kumar-02.github.io/textora-engine/)
+
+**Nothing to install:** the [website](https://pranay-kumar-02.github.io/textora-engine/) does the work inside your own browser. Install Textora if you also want YouTube links, and answers from your videos.
 
 ## Why it exists
 
@@ -26,7 +28,22 @@ A lot of what we learn is locked inside videos. You remember that someone explai
 | ![Close-up of the 3D tape machine and its recording heads](https://raw.githubusercontent.com/Pranay-Kumar-02/textora-engine/main/docs/images/listen.webp) | ![A transcript with times, printed on paper by the 3D tape machine](https://raw.githubusercontent.com/Pranay-Kumar-02/textora-engine/main/docs/images/write.webp) | ![The whole 3D tape machine with the finished transcript](https://raw.githubusercontent.com/Pranay-Kumar-02/textora-engine/main/docs/images/read.webp) |
 | A speech model on your computer listens to the video. YouTube videos with captions skip this step. | Every line is saved with its time, as text, subtitles or data. | Read, search, ask and compare. Each result opens the video at that moment. |
 
-## Features
+## In your browser
+
+Open the [website](https://pranay-kumar-02.github.io/textora-engine/), choose a file, and read. No account, no upload, no limit on minutes.
+
+| | |
+|:---|:---|
+| **Get the text** | Video and sound files, many at once. Record your microphone, the sound of a tab, or both sides of a call. Over 90 languages, and into English. See who is speaking. |
+| **Correct it** | Edit next to the video, split and join lines, find and replace, remove "um" and "uh", move all times, undo everything. Go through the words the model was unsure about, and hear each one. |
+| **Cut it** | Choose words in the text, and they are cut out of the video too. Cut every "um" and long pause in one click, and save a new video. |
+| **Hide private details** | Finds phone numbers, emails and names you type, blacks them out in the text and puts a tone over them in the sound. It can miss some, so check the result. |
+| **Find things** | Search all your texts at once, by word or by meaning, and go to the moment. See the chapters of a long talk. |
+| **Take it with you** | TXT, Word, SRT, VTT, Markdown, CSV, LRC, JSON, PDF, a video with the subtitles in the picture, or everything in one ZIP. Translate it from English into Spanish, French, German or Dutch first if you like. |
+
+The browser downloads a speech model once, about 101 MB for fast English, about 40 MB for each of the other fast models, about 402 MB for "Accurate" on a graphics chip and up to 564 MB for the largest, and smaller ones for speakers, meaning and translation if you use them. After that the website also works without internet. The fast models work on the processor in every browser. "Accurate" uses the graphics chip in Chrome and Edge, which makes it fast too. Your texts are kept in that browser, so download what you want to keep.
+
+## On your computer
 
 | Feature | What it does |
 |:---|:---|
@@ -57,7 +74,7 @@ These two pictures show the real app with example talks written for it.
 
 ## Install
 
-You need [Python](https://www.python.org/downloads/) 3.10 or newer, and about 500 MB of space.
+The website works without this. You need [Python](https://www.python.org/downloads/) 3.10 or newer, and about 500 MB of space.
 
 **Windows**
 
@@ -113,6 +130,6 @@ Later ideas: turn a coding tutorial into its code files, find a video by describ
 
 ## Thanks
 
-Textora is built on [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [FFmpeg](https://ffmpeg.org), [FastAPI](https://fastapi.tiangolo.com), [Typer](https://typer.tiangolo.com), [Rich](https://github.com/Textualize/rich), [xxHash](https://github.com/Cyan4973/xxHash), [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api), [Three.js](https://threejs.org), [GSAP](https://gsap.com), [Lenis](https://lenis.dev) and [Poly Haven](https://polyhaven.com). The models are [Whisper](https://github.com/openai/whisper), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) in the version of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), and [WeSpeaker ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34).
+Textora is built on [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [FFmpeg](https://ffmpeg.org), [FastAPI](https://fastapi.tiangolo.com), [Typer](https://typer.tiangolo.com), [Rich](https://github.com/Textualize/rich), [xxHash](https://github.com/Cyan4973/xxHash), [youtube-transcript-api](https://github.com/jdepoix/youtube-transcript-api), [Three.js](https://threejs.org), [GSAP](https://gsap.com), [Lenis](https://lenis.dev) and [Poly Haven](https://polyhaven.com). The models are [Whisper](https://github.com/openai/whisper), [Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) by NVIDIA (CC BY 4.0) in the [small version](https://huggingface.co/mewse/parakeet-tdt_ctc-110m-onnx-int4) of mewse, Moondream's [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) (CC BY 4.0) in the [small version](https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx) of Olicorne, [TinyASR](https://github.com/dkaraush/tinyasr) (GPL 3.0 or later, only on the website), [multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small), [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B), [Nemotron 3 Diarization](https://huggingface.co/nvidia/Nemotron-3-Diarization) in the version of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [WeSpeaker ResNet34](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34), and [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) of the University of Helsinki for translation (Apache 2.0, German CC BY 4.0).
 
-MIT license, see [LICENSE](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/LICENSE).
+MIT license, see [LICENSE](https://github.com/Pranay-Kumar-02/textora-engine/blob/main/LICENSE). One folder is different: [web/src/local/tinyasr](https://github.com/Pranay-Kumar-02/textora-engine/tree/main/web/src/local/tinyasr) is under the GPL, version 3 or later. Only the website uses it, so the website as a whole is under the GPL. The Textora that you install is not affected.

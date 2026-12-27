@@ -1,8 +1,9 @@
 import "@fontsource-variable/archivo/wdth.css";
 import "@fontsource-variable/source-serif-4";
-import { copyText } from "../src/device";
 import { startMotion } from "../src/motion";
 import "../src/styles.css";
+import { beginHere } from "./begin";
+import { addCopyButtons } from "./copy";
 import { followLinks } from "./links";
 import { showSample } from "./sample";
 import { showStory } from "./story";
@@ -13,18 +14,8 @@ followLinks();
 showSample(document.querySelector(".sample")!);
 void showStory(document.querySelector(".story")!);
 
-for (const block of document.querySelectorAll<HTMLElement>(".steps pre, .way pre")) {
-  const button = Object.assign(document.createElement("button"), { type: "button", className: "copy", textContent: "Copy" });
-  button.addEventListener("click", async () => {
-    try {
-      await copyText(block.textContent!);
-      button.textContent = "Copied";
-    } catch {
-      button.textContent = "Select it to copy";
-    }
-    setTimeout(() => { button.textContent = "Copy"; }, 2000);
-  });
-  const wrap = Object.assign(document.createElement("div"), { className: "copyable" });
-  block.replaceWith(wrap);
-  wrap.append(block, button);
-}
+addCopyButtons();
+const begin = document.querySelector<HTMLElement>(".begin");
+if (begin) beginHere(begin);
+// Ready before the app is opened, see src/local/offline.js
+if (import.meta.env.MODE === "public" && import.meta.env.PROD) void navigator.serviceWorker?.register(new URL("./sw.js", location.href)).catch(() => undefined);

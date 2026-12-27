@@ -127,7 +127,7 @@ export function Speakers({ jobId, found, lines, length, shown, onShow, change }:
     );
   } else {
     const done = model === "downloading" ? found.downloaded : state === "listening" ? found.progress : null;
-    const step = model === "downloading" ? "Downloading the speaker models" : state === "listening" ? "Listening to who speaks" : "Waiting for another video to finish";
+    const step = model === "downloading" ? "Downloading the speaker models" : state === "listening" ? "Listening to who speaks" : "Waiting to start";
     content = (
       <>
         <p className="soft" role="status">{step}{done !== null && `, ${Math.floor(done * 100)}% done`}. You can leave this page, it continues on its own.</p>

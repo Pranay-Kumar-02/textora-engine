@@ -1,4 +1,4 @@
-import type { Job, Transcript } from "./api";
+import { local, type Job, type Transcript } from "./api";
 
 const FINISHED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
 export const isActive = (job: Job) => !FINISHED.has(job.state);
@@ -9,6 +9,9 @@ export const isYouTube = (job: Job) => YOUTUBE.test(job.source_uri);
 export const titleOf = (job: Job) =>
   job.metadata.title?.replaceAll("_", " ") ?? (isYouTube(job) ? "YouTube video" : job.source_uri);
 
+/** The website also takes sound and subtitles, so it speaks of texts. */
+export const THINGS = local ? "texts" : "videos";
+
 export const momentLink = (job: Job, start: number) => `#/v/${job.id}/${start}`;
 
 export function stageOf(job: Job): string {
@@ -16,6 +19,7 @@ export function stageOf(job: Job): string {
     case "QUEUED": return "Waiting to start";
     case "RETRYING": return "Trying again";
     case "DOWNLOADING": return "Getting the captions from YouTube";
+    case "MODEL_DOWNLOAD": return "Getting the speech model";
     case "AUDIO_EXTRACTION": return "Taking the sound out of the video";
     case "TRANSCRIBING":
       if (job.progress !== null) return "Turning speech into text";
@@ -42,6 +46,8 @@ export function explainFailure(job: Job): string {
     case "NETWORK_ERROR":
       return isYouTube(job)
         ? "Textora couldn't reach YouTube. Check the internet connection, then try again."
+        : local
+        ? "The speech model couldn't be downloaded. Check the internet connection, then try again. After the first time it works offline."
         : "The speech model isn't on this computer yet. Connect to the internet once to download it, then try again. After that it works offline.";
     case "MEDIA_CORRUPT":
       return "Textora couldn't read sound from this file. It may be damaged, or have no sound.";

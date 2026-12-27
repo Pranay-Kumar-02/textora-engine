@@ -26,7 +26,7 @@ Before you open a pull request:
 
 - Run the tests: `python -m pytest tests --ignore=tests/test_e2e_real_world.py`. They need no internet. `python tests/test_e2e_real_world.py` also tries real YouTube videos.
 - Add a test that fails without your change.
-- If you changed the web app, run `npm run build` in `web/` and look at the page at phone size too.
+- If you changed the web app, run `npm run build` and `npm test` in `web/` and look at the page at phone size too.
 - Keep one topic in one pull request.
 
 What Textora promises, and a change should keep:
@@ -37,7 +37,7 @@ What Textora promises, and a change should keep:
 
 ## Publish a version
 
-1. Set the version in `src/textora_engine/__init__.py`, in the install commands in `README.md` and `web/index.html`, and add its section to `CHANGELOG.md`.
+1. Set the version in `src/textora_engine/__init__.py`, in the install commands in `README.md` and `web/install/index.html`, and add its section to `CHANGELOG.md`.
 2. Merge that to `main` and wait for the checks.
 3. Push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow builds the package, tries it on Windows, Mac and Linux, and creates the release.
 

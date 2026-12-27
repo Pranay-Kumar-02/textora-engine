@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { api, type Job } from "../api";
-import { explainFailure, isActive, isYouTube, stageOf, titleOf } from "../format";
+import { useEffect, useRef, useState } from "react";
+import { api, local, type Job } from "../api";
+import { clock, explainFailure, isActive, isYouTube, stageOf, THINGS, titleOf } from "../format";
 import { DeleteVideo } from "./DeleteVideo";
 
 interface Props {
@@ -10,6 +10,19 @@ interface Props {
   onAdded: (job: Job) => void;
   onDeleted: (job: Job) => void;
   onError: (error: unknown) => void;
+}
+
+/** The text as it is being written. */
+function Live({ jobId }: { jobId: string }) {
+  const lines = local!.linesSoFar(jobId);
+  const list = useRef<HTMLOListElement>(null);
+  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [lines.length]);
+  if (!lines.length) return null;
+  return (
+    <ol className="live" ref={list} tabIndex={0} data-lenis-prevent aria-label="The text so far">
+      {lines.slice(-200).map(({ start, text }) => <li key={start}><span className="at">{clock(start)}</span><span dir="auto">{text}</span></li>)}
+    </ol>
+  );
 }
 
 /** A video that is still being worked on, or that did not work. */
@@ -29,14 +42,14 @@ export function Progress({ job, canSubmit, canDelete, onAdded, onDeleted, onErro
   };
   const again = () =>
     act(async () => {
-      const { language = "auto", stt_model = "base", title } = job.metadata;
-      onAdded(await api.submit(job.source_uri, { language, stt_model }, title));
+      const { language = "auto", stt_model = local ? "quick" : "base", translate, title } = job.metadata;
+      onAdded(await api.submit(job.source_uri, { language, stt_model, ...(translate && { translate }) }, title));
     });
 
   if (!active) {
     return (
       <>
-        <a className="back" href="#/">All videos</a>
+        <a className="back" href="#/">All {THINGS}</a>
         <h1 className="title">{titleOf(job)}</h1>
         <p className="lede">{job.state === "CANCELLED" ? "You stopped this one before it finished." : explainFailure(job)}</p>
         <div className="actions">
@@ -55,7 +68,7 @@ export function Progress({ job, canSubmit, canDelete, onAdded, onDeleted, onErro
 
   return (
     <>
-      <a className="back" href="#/">All videos</a>
+      <a className="back" href="#/">All {THINGS}</a>
       <h1 className="title">{titleOf(job)}</h1>
       <p className="lede" role="status">{stageOf(job)}</p>
       <div className={percent === null ? "meter unknown" : "meter"} role="progressbar" aria-label={stageOf(job)} aria-valuenow={percent ?? undefined}>
@@ -66,8 +79,9 @@ export function Progress({ job, canSubmit, canDelete, onAdded, onDeleted, onErro
         {job.state === "TRANSCRIBING" && percent === null && !isYouTube(job)
           ? "The first time, the model is downloaded, which can take a few minutes. "
           : ""}
-        You can leave this page. It keeps going.
+        {local ? "You can use other pages of Textora meanwhile. Keep this tab open." : "You can leave this page. It keeps going."}
       </p>
+      {local && <Live jobId={job.id} />}
       {canSubmit && (
         <button className="button plain" disabled={busy} onClick={() => act(() => api.cancel(job.id))}>{busy ? "Stopping" : "Stop"}</button>
       )}

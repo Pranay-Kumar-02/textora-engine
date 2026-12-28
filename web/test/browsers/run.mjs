@@ -169,7 +169,10 @@ const saved = async (what, seconds) => {
     const v = document.createElement("video");
     v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = URL.createObjectURL(one.blob);
     await new Promise((resolve, reject) => { v.onloadedmetadata = resolve; v.onerror = () => reject(new Error(`It can't play what it saved: ${v.error?.message}`)); setTimeout(() => reject(new Error("What it saved doesn't open")), 15000); v.load(); });
-    return { name, bytes: bytes.length, width: v.videoWidth, height: v.videoHeight, seconds: +v.duration.toFixed(2) };
+    const info = { name, bytes: bytes.length, width: v.videoWidth, height: v.videoHeight, seconds: +v.duration.toFixed(2) };
+    // An open player keeps the video in memory, and a phone has little of it
+    URL.revokeObjectURL(v.src); v.removeAttribute("src"); v.load();
+    return info;
   }, kind);
   if (info.failed) throw new Error(info.failed);
   return JSON.stringify({ ...info, took: +((Date.now() - from) / 1000).toFixed(1) });
@@ -187,7 +190,8 @@ const EXPECTED = ["network", "computer", "message", "listening"];
 const right = (heard) => { const lost = EXPECTED.filter((w) => !heard.toLowerCase().includes(w)); if (lost.length) throw new Error(`Missing ${lost.join(", ")} in: ${heard}`); };
 
 try {
-  if (kind === "iphone") simctl("openurl", UDID, APP);
+  // Shortly after its start the iPhone doesn't always take a link
+  if (kind === "iphone") for (let tries = 1; ; tries++) try { simctl("openurl", UDID, APP); break; } catch (error) { if (tries === 6) throw error; await wait(10000); }
   else if (kind === "window") log("Open", APP);
   else if (phone) { adb("reverse", `tcp:${web.address().port}`, `tcp:${web.address().port}`); adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", APP); }
   else for (let tries = 0; ; tries++) try { await ask("GET", "/status"); break; } catch (error) { if (tries > 40) throw error; await wait(500); }
@@ -226,7 +230,7 @@ try {
   await check("saves the video without the pauses", async () => { await press("Cut"); await press("Cut pauses"); await wait(500); await press("Save video"); return saved("the video", 150); });
   await press("Done").catch(() => undefined);
   await check("draws the subtitles into the video", async () => { await press("Download"); await press("Video with subtitles"); return saved("the video with subtitles", 150); });
-  for (const name of readdirSync(media).filter((n) => n !== "talk.mp4").sort()) await check(`reads ${name}`, async () => { const [heard, took] = await read(name, 60); right(heard); if (await page(() => !window.kept)) throw new Error("The browser loaded the page again by itself"); return `${took} s`; });
+  for (const name of readdirSync(media).filter((n) => n !== "talk.mp4").sort()) await check(`reads ${name}`, async () => { const [heard, took] = await read(name, 60); right(heard); if (await page(() => !window.kept)) { await watch(); throw new Error("The browser loaded the page again by itself"); } return `${took} s`; });
   const wrong = await page(() => window.wrong ?? []);
   if (wrong.length) { failed++; log("FAILED errors in the page -", wrong.join(" | ")); }
 } catch (error) {

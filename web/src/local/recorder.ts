@@ -1,5 +1,7 @@
 /** Records the microphone, the sound of a browser tab, or both sides of a call. Nothing leaves the browser. */
 
+import { tap } from "./tap";
+
 export type Source = "voice" | "tab" | "call";
 
 export interface Recording {
@@ -13,7 +15,7 @@ export const canRecord = !!navigator.mediaDevices && "MediaRecorder" in window;
 /** Only browsers that can share the sound of a tab know this setting. The others share just its picture. */
 export const canRecordTab = canRecord && "getDisplayMedia" in navigator.mediaDevices && "suppressLocalAudioPlayback" in navigator.mediaDevices.getSupportedConstraints();
 
-export async function record(source: Source, onEnded: () => void): Promise<Recording> {
+export async function record(source: Source, onEnded: () => void, onSound?: (sound: Int16Array) => void): Promise<Recording> {
   const streams: MediaStream[] = [];
   const release = () => streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
   const context = new AudioContext();
@@ -28,10 +30,21 @@ export async function record(source: Source, onEnded: () => void): Promise<Recor
     const out = context.createMediaStreamDestination();
     const meter = context.createAnalyser();
     meter.fftSize = 1024;
+    const sounds: AudioNode[] = [];
     for (const stream of streams) {
       const node = context.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));
       node.connect(out);
       node.connect(meter);
+      sounds.push(node);
+    }
+    if (onSound) {
+      // Without it there are no captions, but the recording is made
+      const node = await tap(context, onSound).catch((error) => void console.warn(error));
+      if (node) {
+        for (const it of sounds) it.connect(node);
+        // Only what leads somewhere runs. It adds silence
+        node.connect(out);
+      }
     }
     await context.resume();
     const recorder = new MediaRecorder(out.stream);

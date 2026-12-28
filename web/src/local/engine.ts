@@ -1,10 +1,11 @@
-import { ApiError, type Artifact, type Job, type JobState } from "../api";
+import { ApiError, type Artifact, type Job, type JobState, type Settings } from "../api";
 import type { Engine } from "../server";
 import type { Draft } from "./edit";
 import { search } from "./find";
 import { FORMATS, readSubtitles, type Written } from "./formats";
 import { linesOf, type Line } from "./lines";
-import { SMALL, STRONG, WHISPER } from "./known";
+import { RATE, SMALL, STRONG, WHISPER } from "./known";
+import { Live, type Captions } from "./live";
 import { phrasesIn, spell } from "./phrases";
 import type { QuickRequest } from "./quick.worker";
 import type { SpeechEvent, SpeechRequest, Word } from "./speech.worker";
@@ -240,6 +241,84 @@ async function listen(file: Blob, { stt_model = "quick", language = "auto", tran
   }
   const heard = (await run("whisper", { file, model: MODELS[stt_model] ?? MODELS.quick!, language: spoken && WHISPER.has(spoken) ? spoken : null, translate, device: gpu ? "webgpu" : "wasm" }, on)) as Heard;
   return { ...heard, code: translate ? "en" : heard.code === "unknown" ? spoken ?? "unknown" : heard.code };
+}
+
+// Captions while a recording is made
+
+export interface LiveState { captions: Captions; language: string | null; state: "waiting" | "downloading" | "listening" | "unknown language" | "failed"; done: number }
+/** So much sound says which language it is. When it is not clear, it takes more. */
+const TO_KNOW = 3 * RATE;
+const TO_DECIDE = 8 * RATE;
+
+function live({ language = "auto", phrases: typed = "" }: Settings, on: (state: LiveState) => void): { push: (sound: Int16Array) => void; stop: () => void } {
+  const phrases = phrasesIn(typed);
+  let now: LiveState = { captions: { words: [], likely: [], maybe: [] }, language: language === "auto" ? null : language, state: "waiting", done: 0 };
+  let over = false;
+  const tell = (part: Partial<LiveState>) => { now = { ...now, ...part }; if (!over) on(now); };
+  /** Another model may stay open until the language is known. */
+  const hear = async (kind: "quick" | "tiny", request: QuickRequest | TinyRequest, beside?: Kind) => {
+    const words: Word[] = [];
+    const heard = await run(kind, request, (event) => {
+      if (event.type === "model" && event.done < 1) tell({ state: "downloading", done: event.done });
+      if (event.type === "words") words.push(...event.words);
+    }, beside);
+    tell({ state: "listening" });
+    return { heard, words: spell(words, phrases) };
+  };
+  const listen = async (sound: Int16Array, last: boolean): Promise<Word[] | null> => {
+    if (!now.language) {
+      if (sound.length < TO_KNOW && !last) return null;
+      const { heard, words } = await hear("tiny", { sound: sound.slice(), language: null }, "quick");
+      if (heard && "duration" in heard) { tell({ language: heard.code }); return words; }
+      const { language: maybe, sure } = heard as Next;
+      if (maybe !== "en" || sure < SURE) {
+        const english = await hear("quick", { sound: sound.slice(), check: true, phrases }, "tiny");
+        if (!english.heard) {
+          if (sound.length < TO_DECIDE) return last ? [] : null;
+          if (!maybe || maybe === "en") return last ? [] : null;
+          tell({ language: maybe });
+        } else {
+          if (sound.length >= TO_DECIDE) tell({ language: "en" });
+          return english.words;
+        }
+      } else tell({ language: "en" });
+    }
+    const spoken = now.language!;
+    if (spoken === "en") return (await hear("quick", { sound: sound.slice(), check: false, phrases })).words;
+    if (SMALL.has(spoken)) return (await hear("tiny", { sound: sound.slice(), language: spoken })).words;
+    tell({ state: "unknown language" });
+    captions.stop();
+    return [];
+  };
+  const captions = new Live(listen, (next) => tell({ captions: next }));
+  let halt = () => undefined as void;
+  // It has the computer for itself. What is still to be written down goes on afterwards
+  void navigator.locks.request("textora-work", async () => {
+    if (over) return;
+    const before = current;
+    const mine = current = { id: "", stop: () => undefined };
+    halt = () => mine.stop();
+    try {
+      if (now.language === "en") engineOf("quick").postMessage("open" satisfies QuickRequest);
+      tell({ state: "listening" });
+      await captions.run();
+    } catch (error) {
+      if (!over) { console.error(error); tell({ state: "failed" }); }
+    } finally {
+      current = before;
+      clearTimeout(rest);
+      rest = setTimeout(() => { if (!current) leaveEngines(); }, REST);
+    }
+  }).then(() => work());
+  return {
+    push: (sound) => { if (!over) captions.push(sound); },
+    stop: () => {
+      over = true;
+      captions.stop();
+      // The text itself goes on with the download, and shows it. What came so far is kept
+      if (now.state === "downloading") halt();
+    },
+  };
 }
 
 // Who is speaking
@@ -550,5 +629,5 @@ export const local = {
     const chapters = await findChapters(saved, onProgress);
     return safeChapters(await change(saved, { chapters }))!;
   },
-  rename, linesSoFar, hasGpu, prepare, make: made, clip, loudness, everything,
+  rename, linesSoFar, hasGpu, prepare, live, make: made, clip, loudness, everything,
 };

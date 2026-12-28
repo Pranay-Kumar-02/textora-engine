@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, local, type Job, type Session, type Settings } from "../api";
 import { clock, languageName } from "../format";
+import { Captions } from "./Captions";
+import type { LiveState } from "./engine";
 import { SMALL, STRONG, WHISPER } from "./known";
 import { canRecord, canRecordTab, record, type Recording, type Source } from "./recorder";
 
@@ -15,6 +17,8 @@ const MODELS: { id: string; name: string; gpu: number; cpu: number | null }[] = 
   { id: "large-v3", name: "Whisper large", gpu: 564, cpu: null },
 ];
 const SAVED = "textora.browser-settings";
+const CAPTIONS = "textora.captions";
+const savedCaptions = () => { try { return localStorage.getItem(CAPTIONS) !== "no"; } catch { return true; } };
 
 function savedSettings(): Settings {
   const settings: Settings = { language: "auto", stt_model: "quick", translate: false };
@@ -38,8 +42,12 @@ const WAYS: { source: Source; name: string; about: string }[] = [
 
 const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
 
-function Recorder({ recording, source, onDone, onCancel }: { recording: Recording; source: Source; onDone: () => void; onCancel: () => void }) {
+type Follow = (on: (state: LiveState) => void) => void;
+
+function Recorder({ recording, source, follow, onDone, onCancel }: { recording: Recording; source: Source; follow: Follow | null; onDone: () => void; onCancel: () => void }) {
   const bars = useRef<HTMLDivElement>(null);
+  const [captions, setCaptions] = useState<LiveState | null>(null);
+  useEffect(() => follow?.(setCaptions), [follow]);
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const began = performance.now();
@@ -58,8 +66,9 @@ function Recorder({ recording, source, onDone, onCancel }: { recording: Recordin
     <>
       <h1>Recording</h1>
       <p className="lede">{WAYS.find((w) => w.source === source)!.name}. It stays in this browser.</p>
-      <div className="wave" ref={bars} aria-hidden="true">{Array.from({ length: 48 }, (_, i) => <span key={i} />)}</div>
+      <div className={follow ? "wave low" : "wave"} ref={bars} aria-hidden="true">{Array.from({ length: 48 }, (_, i) => <span key={i} />)}</div>
       <p className="timer" role="timer">{clock(seconds)}</p>
+      {captions && <Captions live={captions}><button type="button" className="button" onClick={onDone}>Stop and write it down</button></Captions>}
       <div className="actions">
         <button className="button" onClick={onDone}>Stop and write it down</button>
         <button className="quiet" onClick={onCancel}>Throw away</button>
@@ -74,7 +83,8 @@ export default function Studio({ session, onAdded }: { session: Session; onAdded
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [live, setLive] = useState<{ recording: Recording; source: Source } | null>(null);
+  const [live, setLive] = useState<{ recording: Recording; source: Source; follow: Follow | null } | null>(null);
+  const [captions, setCaptions] = useState(savedCaptions);
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => void local!.hasGpu.then(setGpu), []);
@@ -151,27 +161,37 @@ export default function Studio({ session, onAdded }: { session: Session; onAdded
   // Leaving the page ends a recording that is not finished
   const running = useRef<Recording | null>(null);
   running.current = live?.recording ?? null;
-  useEffect(() => () => running.current?.cancel(), []);
+  const captioned = useRef<{ stop: () => void } | null>(null);
+  const endCaptions = () => { captioned.current?.stop(); captioned.current = null; };
+  useEffect(() => () => { running.current?.cancel(); endCaptions(); }, []);
 
   const finish = async () => {
     const recording = running.current;
     if (!recording) return;
     running.current = null;
+    endCaptions();
     setLive(null);
     await latest.current([await recording.stop()]);
   };
   const begin = async (source: Source) => {
     setError(null);
-    local!.prepare();
+    if (!captions) local!.prepare();
+    // The models get ready while the browser asks for the microphone
+    let show: (state: LiveState) => void = () => undefined;
+    let last: LiveState | null = null;
     try {
-      setLive({ source, recording: await record(source, () => void finish()) });
+      const spoken = captions ? local!.live(settings, (state) => { last = state; show(state); }) : null;
+      captioned.current = spoken;
+      const recording = await record(source, () => void finish(), spoken?.push);
+      setLive({ source, recording, follow: spoken && ((on) => { show = on; if (last) on(last); }) });
     } catch (e) {
+      endCaptions();
       setError((e as Error).message);
     }
   };
 
   if (live) {
-    return <Recorder {...live} onDone={() => void finish()} onCancel={() => { live.recording.cancel(); running.current = null; setLive(null); }} />;
+    return <Recorder {...live} onDone={() => void finish()} onCancel={() => { live.recording.cancel(); endCaptions(); running.current = null; setLive(null); }} />;
   }
 
   return (
@@ -192,9 +212,14 @@ export default function Studio({ session, onAdded }: { session: Session; onAdded
             <h2 className="label">Or record</h2>
             <ul className="from-where">
               {WAYS.filter((w) => w.source === "voice" || canRecordTab).map(({ source, name, about }) => (
-                <li key={source}><button type="button" disabled={busy} onClick={() => void begin(source)}><strong>{name}</strong><span>{about}</span></button></li>
+                <li key={source}><button type="button" disabled={busy} onPointerEnter={() => local!.prepare()} onFocus={() => local!.prepare()} onClick={() => void begin(source)}><strong>{name}</strong><span>{about}</span></button></li>
               ))}
             </ul>
+            <label className="tick">
+              <input type="checkbox" checked={captions} onChange={(e) => { setCaptions(e.target.checked); try { localStorage.setItem(CAPTIONS, e.target.checked ? "yes" : "no"); } catch { /* Only for this visit then */ } }} />
+              Show live captions while recording
+            </label>
+            {captions && !quick && <p className="soft">They use the Fast model. The first time, that is {SMALL.has(language) ? "40 MB" : language === "en" ? "101 MB" : "up to 107 MB"} more to download.</p>}
           </div>
         )}
         <div className="settings">

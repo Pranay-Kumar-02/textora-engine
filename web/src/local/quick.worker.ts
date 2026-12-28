@@ -31,7 +31,8 @@ keepRoom(512 * 2 ** 20);
 const post = (event: SpeechEvent | { type: "not English" }) => postMessage(event);
 
 async function load(): Promise<Parakeet> {
-  ort.env.wasm.numThreads = CORES;
+  // The model has hundreds of small steps, and after each one all threads wait for the slowest. With 8 instead of 4 it took twice as long on a busy computer
+  ort.env.wasm.numThreads = Math.min(4, CORES);
   const got = [0, 0];
   const count = (i: number) => (bytes: number) => { got[i] = bytes; post({ type: "model", done: Math.min(1, (got[0]! + got[1]!) / BYTES) }); };
   const [ears, mouth, bands, vocabulary] = await Promise.all([

@@ -343,6 +343,31 @@ mark.current { background: var(--lamp); color: var(--ink); }
 .wave { display: flex; align-items: center; gap: 3px; height: 5rem; max-width: 27rem; margin-top: 2rem; }
 .wave span { flex: 1; height: 100%; border-radius: 2px; background: var(--lamp); transform: scaleY(0.04); transition: transform 0.08s linear; }
 .timer { margin-top: 1rem; font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wave.low { height: 2.5rem; margin-top: 1.25rem; }
+.wave.low + .timer { margin-top: 0.5rem; font-size: 1.25rem; }
+.tick { display: flex; align-items: center; gap: 0.625rem; min-height: 2.75rem; color: var(--text); cursor: pointer; }
+.tick input { flex: none; width: 1.125rem; min-height: 1.125rem; accent-color: var(--lamp); }
+.field .soft { max-width: 30rem; font-size: 0.9375rem; }
+.said { overflow-y: auto; overscroll-behavior: contain; font-family: "Source Serif 4 Variable", Georgia, serif; line-height: 1.45; overflow-wrap: anywhere; }
+.said p + p, .said [role="log"]:not(:empty) + p { margin-top: 0.35em; }
+.said span { color: var(--soft); }
+.said .wait { font-family: "Archivo Variable", system-ui, sans-serif; font-size: 1rem; color: var(--soft); }
+.stage-copy > .said { height: 15rem; margin-top: 1rem; padding: 1rem 1.125rem; border: 1px solid var(--line); border-radius: 8px; background: rgb(38 45 48 / 92%); font-size: 1.25rem; }
+.caption-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; margin-top: 0.25rem; }
+.caption-tools span { margin-left: auto; font-size: 0.9375rem; color: var(--soft); }
+.caption-screen { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: #0e1213; color: var(--text); }
+.caption-screen[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.caption-screen .said { padding: 2rem var(--edge); font-size: min(var(--caption), 12vw); line-height: 1.35; }
+.caption-screen .said .wait { font-size: 1.25rem; }
+/* The newest words stay at the bottom while there is little text */
+.caption-screen .said, .caption-window .said { display: flex; flex-direction: column; }
+.caption-screen .said::before, .caption-window .said::before { content: ""; margin-top: auto; }
+.caption-bar { display: flex; flex-wrap: wrap; gap: 0.625rem; padding: 0.75rem var(--edge) max(0.75rem, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.caption-bar .button:first-child { margin-right: auto; }
+.caption-bar .button { min-width: 3.25rem; }
+@media (max-width: 30rem) { .caption-bar .button { flex: 1; } .caption-bar .button:first-child { flex-basis: 100%; } }
+.caption-window { min-height: 0; height: 100vh; background: #0e1213; color: var(--text); overflow: hidden; }
+.caption-window .said { height: 100vh; padding: 0.75rem 1.125rem; font-size: clamp(1.25rem, 5.2vw, 3rem); scrollbar-width: none; outline: 0; }
 .live { max-height: 15rem; max-width: 32rem; margin-top: 1.5rem; padding: 1rem 1.125rem; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 8px; background: rgb(38 45 48 / 92%); }
 .live li { display: grid; grid-template-columns: 3.75rem minmax(0, 1fr); padding: 0.1875rem 0; font-family: "Source Serif 4 Variable", Georgia, serif; font-size: 1.0625rem; }
 .live .at { padding: 0; font-family: "Archivo Variable", system-ui, sans-serif; font-size: 0.875rem; color: var(--soft); }

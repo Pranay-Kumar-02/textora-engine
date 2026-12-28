@@ -15,6 +15,12 @@ python test/library.py "$work" $port "$key"
 # A slow emulator says that its own apps don't respond, and that would cover this one
 adb shell settings put global hide_error_dialogs 1
 adb push "$work/phone-video.mp4" /sdcard/Download/phone-video.mp4
+# The window for choosing a file only shows what Android has registered, and a busy emulator takes its time
+for _ in $(seq 30); do
+  adb shell content call --uri content://media --method scan_file --arg /sdcard/Download/phone-video.mp4 > /dev/null || true
+  adb shell content query --uri content://media/external/video/media --projection _display_name | grep -q phone-video && break
+  sleep 2
+done
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # 10.0.2.2 is the computer, seen from an emulator

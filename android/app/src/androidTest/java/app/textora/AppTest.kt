@@ -2,6 +2,7 @@ package app.textora
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,6 +46,7 @@ class AppTest {
         var found = device.wait(Until.findObject(what), 2000)
         while (found == null && System.currentTimeMillis() < end) {
             closeWarnings()
+            forgetScreen()
             found = device.wait(Until.findObject(what), 2000)
         }
         if (found == null) {
@@ -54,6 +56,11 @@ class AppTest {
         Log.i("AppTest", "${(System.currentTimeMillis() - start) / 1000} s for $what")
         assertNotNull("Not on the screen: $what", found)
         return found
+    }
+
+    /** Android keeps a copy of what is on the screen for tests. On a busy emulator that copy can stay old while the screen goes on. */
+    private fun forgetScreen() {
+        if (Build.VERSION.SDK_INT >= 34) InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
     }
 
     /** A slow emulator can say that its home screen doesn't respond, on top of this app. */

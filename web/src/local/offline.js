@@ -15,8 +15,11 @@ const keepMissing = async (paths) => {
   await Promise.all(paths.map(at).map(async (url) => (isAsset(url) && (await cache.match(url))) || cache.add(url)));
 };
 
+const SITE = FILES.filter((f) => !isEngine(f) && !isExtra(f));
 addEventListener("install", (event) => {
-  event.waitUntil(keepMissing(FILES.filter((f) => !isEngine(f) && !isExtra(f))).then(() => skipWaiting()));
+  // On the first visit it starts at once, so that the engine can use all cores, and the page asks for the files afterwards ("keep site").
+  // A new version replaces files that work without internet, so it keeps its own files first
+  event.waitUntil((registration.active ? keepMissing(SITE) : Promise.resolve()).then(() => skipWaiting()));
 });
 addEventListener("activate", (event) => {
   event.waitUntil((async () => {
@@ -27,6 +30,14 @@ addEventListener("activate", (event) => {
   })());
 });
 addEventListener("message", (event) => {
+  if (event.data === "keep site") {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      const kept = new Set((await cache.keys()).map((k) => k.url));
+      await keepMissing(SITE.filter((f) => !kept.has(at(f))));
+    })().catch(() => undefined)); // The next visit tries again
+    return;
+  }
   const kind = /^keep (quick|tiny|whisper)$/.exec(event.data)?.[1];
   const whose = (f) => (f.includes("tinyasr") ? "tiny" : f.includes("asyncify") ? "whisper" : "quick");
   if (kind) event.waitUntil(keepMissing(FILES.filter((f) => isEngine(f) && whose(f) === kind)).catch(() => undefined));

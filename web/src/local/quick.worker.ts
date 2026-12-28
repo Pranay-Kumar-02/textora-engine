@@ -1,6 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import { CORES, fetched } from "./download";
 import { earsOf, hear, readVocabulary, write, type Parakeet } from "./parakeet";
+import { keepRoom } from "./room";
 import { cutSound, RATE, readSound } from "./sound";
 import type { SpeechEvent } from "./speech.worker";
 
@@ -24,6 +25,9 @@ const isGuessing = (sure: number, tokens: number) => tokens > 0 && sure / tokens
 /** Shorter pieces need less memory, and came out just as accurate. */
 const LONGEST = 20;
 
+// It uses about 280 MB
+keepRoom(512 * 2 ** 20);
+
 const post = (event: SpeechEvent | { type: "not English" }) => postMessage(event);
 
 async function load(): Promise<Parakeet> {
@@ -46,10 +50,13 @@ if (!self.name.startsWith("em-pthread")) self.onmessage = async ({ data }: Messa
     loaded ??= load();
     loaded.catch(() => { loaded = null; });
     if (data === "open") return void await loaded;
-    reason = "sound";
-    const [sound] = await Promise.all([data.sound instanceof Blob ? readSound(data.sound, (done) => post({ type: "sound", done })) : data.sound, loaded]);
+    // Both at the same time, so whichever fails says so itself
+    const blame = (it: typeof reason) => (error: unknown) => { reason = it; throw error; };
+    const [sound, models] = await Promise.all([
+      data.sound instanceof Blob ? readSound(data.sound, (done) => post({ type: "sound", done })).catch(blame("sound")) : data.sound,
+      loaded.catch(blame("model")),
+    ]);
     reason = "speech";
-    const models = await loaded;
     let sure = 0;
     let tokens = 0;
     let checked = !data.check;

@@ -2,6 +2,8 @@ import { ALL_FORMATS, AudioSample, BlobSource, BufferTarget, Conversion, Input, 
 import { fold } from "./formats";
 import type { Line } from "./lines";
 import { after, mark, type Part } from "./words";
+import { filmPen } from "./clip";
+import { canWrite } from "./writes";
 
 /** What to change in a recording. Cuts and hidden parts have the times of the original, and subtitles those after the cuts. */
 export interface Changes { cuts: Part[]; hidden: Part[]; subtitles: Line[] | null }
@@ -15,13 +17,14 @@ export const withRoom = (hidden: Part[]) => hidden.reduce<Part[]>((all, [a, b]) 
 /** Make a new recording: parts cut out, private words replaced by a tone, subtitles drawn into the picture. */
 export async function make(file: Blob, { cuts, hidden: words, subtitles }: Changes, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   const hidden = withRoom(words);
+  await canWrite();
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const picture = await input.getPrimaryVideoTrack();
   if (subtitles && !picture) throw new Error("This file has sound, but no picture to put subtitles on.");
   const draws = picture && (subtitles || cuts.length);
-  if (draws && !("VideoEncoder" in window)) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
+  if (draws && !("VideoEncoder" in window)) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
   if (subtitles) await document.fonts.load("600 40px 'Archivo Variable'");
-  let canvas: OffscreenCanvas | null = null;
+  let pen: CanvasRenderingContext2D | null = null;
   const target = new BufferTarget();
   const conversion = await Conversion.init({
     input, output: new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target }), showWarnings: false,
@@ -40,13 +43,12 @@ export async function make(file: Blob, { cuts, hidden: words, subtitles }: Chang
           moved.setDuration(left);
           return moved;
         }
-        canvas ??= new OffscreenCanvas(width, height);
-        const pen = canvas.getContext("2d")!;
+        pen ??= filmPen(width, height);
         sample.draw(pen, 0, 0, width, height);
         const now = start + left / 2;
         const line = subtitles.findLast((l) => l.start <= now);
         if (line && now <= line.end) write(pen, line.text, width, height);
-        return new VideoSample(canvas, { timestamp: start, duration: left });
+        return new VideoSample(pen.canvas, { timestamp: start, duration: left });
       },
     },
     audio: cuts.length || hidden.length ? { forceTranscode: true, process: changeSound(cuts, hidden) } : {},
@@ -103,7 +105,7 @@ export function changeSound(cuts: Part[], hidden: Part[]): (sample: AudioSample)
   };
 }
 
-function write(pen: OffscreenCanvasRenderingContext2D, text: string, width: number, height: number): void {
+function write(pen: CanvasRenderingContext2D, text: string, width: number, height: number): void {
   let size = Math.max(14, Math.min(height * 0.055, width * 0.05));
   const rows = fold(text, width > height ? 42 : 26).split("\n");
   const font = () => { pen.font = `600 ${size}px "Archivo Variable", system-ui, sans-serif`; };

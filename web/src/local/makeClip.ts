@@ -1,7 +1,8 @@
 import { ALL_FORMATS, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, VideoSampleSink } from "mediabunny";
-import { barsOf, before, drawClip, loadFont, SHAPES, type Look, type Plan } from "./clip";
+import { barsOf, before, drawClip, filmPen, loadFont, SHAPES, type Look, type Plan } from "./clip";
 import { changeSound, withRoom } from "./make";
 import type { Loudness, Part } from "./words";
+import { canWrite } from "./writes";
 
 const BITRATE = 7_000_000;
 const SOUND = { numberOfChannels: 2, sampleRate: 48000, bitrate: 160_000 };
@@ -11,8 +12,8 @@ export const rateFor = (rate: number) => { while (rate > 31) rate /= 2; return r
 
 /** Make the video of a clip. Only its own part of the recording is read, so that it takes as long for a short video as for a long one. */
 export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[], loudness: Loudness | null, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
-  if (!("VideoEncoder" in window)) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
-  await loadFont();
+  if (!("VideoEncoder" in window)) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
+  await Promise.all([loadFont(), canWrite()]);
   using input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const [picture, sound] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
   if ((picture && !(await picture.canDecode())) || (sound && !(await sound.canDecode()))) throw new Error("This browser can't convert this kind of file.");
@@ -23,13 +24,12 @@ export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[
   const find = () => getFirstEncodableVideoCodec(["avc", "hevc", "vp9", "av1"], { width, height, bitrate: BITRATE });
   let codec = await find();
   if (!codec) { [width, height] = [(width * 2) / 3, (height * 2) / 3]; codec = await find(); }
-  if (!codec) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
-  const canvas = new OffscreenCanvas(width, height);
-  const pen = canvas.getContext("2d", { alpha: false })!;
+  if (!codec) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
+  const pen = filmPen(width, height);
 
   const target = new BufferTarget();
   const output = new Output({ format, target });
-  const frames = new CanvasSource(canvas, { codec, bitrate: BITRATE, keyFrameInterval: 2 });
+  const frames = new CanvasSource(pen.canvas, { codec, bitrate: BITRATE, keyFrameInterval: 2 });
   const fps = rateFor(picture ? (await picture.computePacketStats(120)).averagePacketRate : 30);
   output.addVideoTrack(frames, { frameRate: fps });
   const count = Math.max(1, Math.round(plan.length * fps));

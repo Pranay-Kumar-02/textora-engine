@@ -33,17 +33,11 @@ async function readAll(url: string, range: string): Promise<Uint8Array<ArrayBuff
   }
 }
 
-async function piece(url: string, from: number, to: number, kept: Cache | null): Promise<Uint8Array<ArrayBuffer>> {
-  const name = `${url}?bytes=${from}-${to}`;
-  const known = await kept?.match(name);
-  if (known) return new Uint8Array(await known.arrayBuffer());
+/** A connection that is lost for a moment comes back. */
+async function again<T>(work: () => Promise<T>): Promise<T> {
   for (let tries = 1; ; tries++) {
     try {
-      const bytes = await readAll(url, `bytes=${from}-${to}`);
-      if (bytes.length !== to - from + 1) throw new Error("The download stopped early.");
-      // Without space it is simply not kept
-      await kept?.put(name, new Response(bytes)).catch(() => undefined);
-      return bytes;
+      return await work();
     } catch (error) {
       if (tries === TRIES || !navigator.onLine) throw error;
       await pause(500 * 2 ** tries);
@@ -51,13 +45,26 @@ async function piece(url: string, from: number, to: number, kept: Cache | null):
   }
 }
 
+async function piece(url: string, from: number, to: number, kept: Cache | null): Promise<Uint8Array<ArrayBuffer>> {
+  const name = `${url}?bytes=${from}-${to}`;
+  const known = await kept?.match(name);
+  if (known) return new Uint8Array(await known.arrayBuffer());
+  return again(async () => {
+    const bytes = await readAll(url, `bytes=${from}-${to}`);
+    if (bytes.length !== to - from + 1) throw new Error("The download stopped early.");
+    // Without space it is simply not kept
+    await kept?.put(name, new Response(bytes)).catch(() => undefined);
+    return bytes;
+  });
+}
+
 /** The whole file as an answer that can be read while it arrives, in the right order. */
 export async function download(url: string): Promise<Response> {
-  const first = await fetch(url, { headers: { range: "bytes=0-0" } });
+  const first = await again(() => fetch(url, { headers: { range: "bytes=0-0" } }));
   const size = Number(/\/(\d+)$/.exec(first.headers.get("content-range") ?? "")?.[1]);
   if (first.status !== 206 || !size) {
     await first.body?.cancel();
-    const whole = await fetch(url);
+    const whole = await again(() => fetch(url));
     if (!whole.ok) throw new Error(`The model could not be downloaded (${whole.status}).`);
     return whole;
   }

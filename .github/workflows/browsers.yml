@@ -1,0 +1,144 @@
+name: Browsers
+
+# Uses the public website in real browsers, also Safari on a Mac and on a simulated iPhone
+on:
+  pull_request:
+    branches: [ main ]
+    paths: [ "web/**", ".github/workflows/browsers.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  website:
+    name: Build the website
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - working-directory: web
+      run: |
+        npm ci
+        npm run build:site -- --base /textora-engine/
+    - uses: actions/upload-artifact@v4
+      with: { name: website, path: web/dist-site }
+
+  recordings:
+    name: Make the recordings
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+      with: { sparse-checkout: web/test }
+    - name: Speak
+      shell: powershell
+      run: |
+        New-Item -ItemType Directory recordings | Out-Null
+        web/test/browsers/speech.ps1 "$PWD\recordings\speech.wav"
+    - shell: bash
+      run: |
+        pip install -q imageio-ffmpeg
+        bash web/test/browsers/recordings.sh "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" recordings
+    - uses: actions/upload-artifact@v4
+      with: { name: recordings, path: recordings }
+
+  use:
+    name: ${{ matrix.name }}
+    needs: [website, recordings]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - { name: Safari on a Mac, os: macos-26, browser: safari }
+        - { name: iPhone with iOS 26, os: macos-26, browser: iphone, ios: "26" }
+        - { name: iPhone with iOS 18, os: macos-15, browser: iphone, ios: "18" }
+        - { name: Firefox on Linux, os: ubuntu-latest, browser: firefox }
+        - { name: Firefox on Windows, os: windows-latest, browser: firefox }
+        - { name: Edge on Windows, os: windows-latest, browser: edge }
+        - { name: Chrome on Linux, os: ubuntu-latest, browser: chrome }
+    steps:
+    - uses: actions/checkout@v4
+      with: { sparse-checkout: web/test }
+    - uses: actions/setup-node@v4
+      with: { node-version: "22" }
+    - uses: actions/download-artifact@v4
+      with: { name: website, path: web/dist-site }
+    - uses: actions/download-artifact@v4
+      with: { name: recordings, path: recordings }
+    - name: Get Safari or the iPhone ready
+      if: runner.os == 'macOS'
+      run: |
+        [ -n "${{ matrix.ios }}" ] || sudo safaridriver --enable
+        if [ -n "${{ matrix.ios }}" ]; then
+          xcrun simctl list devices available | grep -E "^--|iPhone" | head -60
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+        import json, sys
+        found = [(tuple(map(int, r.split("iOS-")[1].split("-"))), d["udid"]) for r, ds in json.load(sys.stdin)["devices"].items() if "iOS-${{ matrix.ios }}" in r for d in ds if d["name"].startswith("iPhone")]
+        print(max(found)[1] if found else "")')
+          [ -n "$UDID" ] || { echo "There is no iPhone with iOS ${{ matrix.ios }}"; exit 1; }
+          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+        fi
+    - name: Get what a Linux computer has to play videos
+      if: matrix.browser == 'firefox' && runner.os == 'Linux'
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+    - name: Use the website
+      shell: bash
+      run: |
+        case "$RUNNER_OS-${{ matrix.browser }}" in
+          Windows-firefox) export DRIVER="$GeckoWebDriver/geckodriver.exe";; Windows-edge) export DRIVER="$EdgeWebDriver/msedgedriver.exe";;
+          Linux-firefox) export DRIVER="$GECKOWEBDRIVER/geckodriver";; Linux-chrome) export DRIVER="$CHROMEWEBDRIVER/chromedriver";;
+        esac
+        node web/test/browsers/run.mjs ${{ matrix.browser }} "$PWD/recordings" "$PWD/saved"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with: { name: "${{ matrix.name }}", path: saved, if-no-files-found: ignore }
+
+  android:
+    name: Chrome on Android
+    needs: [website, recordings]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v4
+      with: { sparse-checkout: web/test }
+    - uses: actions/setup-node@v4
+      with: { node-version: "22" }
+    - uses: actions/download-artifact@v4
+      with: { name: website, path: web/dist-site }
+    - uses: actions/download-artifact@v4
+      with: { name: recordings, path: recordings }
+    - name: Allow the emulator to use the processor directly
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Use the website
+      uses: ReactiveCircus/android-emulator-runner@v2
+      with:
+        api-level: 35
+        target: google_apis
+        arch: x86_64
+        profile: pixel_6
+        cores: 4
+        ram-size: 4096M
+        disable-animations: true
+        # Without this Chrome first asks who is there
+        script: |
+          adb shell am set-debug-app --persistent com.android.chrome
+          adb shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
+          node web/test/browsers/run.mjs android "$PWD/recordings" "$PWD/saved"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with: { name: Chrome on Android, path: saved, if-no-files-found: ignore }

@@ -2,9 +2,12 @@ import * as ort from "onnxruntime-web/wasm";
 import { CORES, fetched } from "./download";
 import type { EarsAnswer, EarsRequest } from "./ears.worker";
 import { hear, readVocabulary, write, type Ears, type Impression, type Parakeet } from "./parakeet";
+import { keepRoom } from "./room";
 import { cutSound, RATE, readSound } from "./sound";
 import type { SpeechEvent } from "./speech.worker";
 import type { Elsewhere } from "./tinyasr/ask";
+
+keepRoom(2 ** 30);
 
 /** Turns speech in 25 languages into text with a large model on the graphics chip. The sound never leaves the device. */
 

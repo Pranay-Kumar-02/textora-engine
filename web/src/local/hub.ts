@@ -1,7 +1,11 @@
 import { env } from "@huggingface/transformers";
 import { CORES, download } from "./download";
+import { keepRoom } from "./room";
 
 /** Settings for all models: files come from the Hugging Face website once, and are then kept in the browser. */
+
+// The small Whisper models use 360 to 710 MB. The large one needs more
+keepRoom(2 * 2 ** 30);
 
 env.allowLocalModels = false;
 // The library would load its engine from another server. The website brings the same file along

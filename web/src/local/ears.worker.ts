@@ -1,5 +1,8 @@
 import * as ort from "onnxruntime-web/webgpu";
 import { earsOf, type Ears, type Numbers } from "./parakeet";
+import { keepRoom } from "./room";
+
+keepRoom(2 * 2 ** 30);
 
 /** The largest part of the large Parakeet, on the graphics chip. In a file of its own, because two engines can't share the threads of one. */
 

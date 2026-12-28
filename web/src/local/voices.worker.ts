@@ -1,7 +1,10 @@
 import * as ort from "onnxruntime-web/webgpu";
 import { fetched } from "./download";
+import { keepRoom } from "./room";
 import { readSound } from "./sound";
 import { BANDS, listenForVoices, TONES, WIDTH, whoSays, type Models } from "./voices";
+
+keepRoom(2 ** 30);
 
 /** Works out who speaks, inside the browser. */
 

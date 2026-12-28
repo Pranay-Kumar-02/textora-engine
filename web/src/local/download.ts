@@ -6,6 +6,8 @@
 const PIECE = 2 * 1024 * 1024;
 const AT_ONCE = 12;
 const TRIES = 6;
+/** Phones say that they are offline while they change from one network to another. This many tries take 15 seconds. */
+const TRIES_OFFLINE = 5;
 const SILENCE = 30_000;
 /** More cores help up to a point, and the page needs some too. Browsers allow several only on isolated pages, see offline.js. */
 export const CORES = globalThis.crossOriginIsolated ? Math.max(1, Math.min(8, Math.floor(navigator.hardwareConcurrency / 2))) : 1;
@@ -39,7 +41,7 @@ async function again<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work();
     } catch (error) {
-      if (tries === TRIES || !navigator.onLine) throw error;
+      if (tries >= (navigator.onLine ? TRIES : TRIES_OFFLINE)) throw error;
       await pause(500 * 2 ** tries);
     }
   }

@@ -6,6 +6,8 @@ const CACHE = "textora-site";
 const at = (path) => new URL(path, registration.scope).href;
 // The engines are large, so each is kept only once somebody has used it
 const isEngine = (path) => path.endsWith(".wasm");
+// Not every browser needs these, so each is kept when it is first used
+const isExtra = (path) => /(aac|mpg123|opus|vorbis|flac|codec-parser|WASMAudioDecoder)[^/]*\.js$/.test(path);
 const isAsset = (url) => url.startsWith(at("assets/"));
 
 const keepMissing = async (paths) => {
@@ -14,7 +16,7 @@ const keepMissing = async (paths) => {
 };
 
 addEventListener("install", (event) => {
-  event.waitUntil(keepMissing(FILES.filter((f) => !isEngine(f))).then(() => skipWaiting()));
+  event.waitUntil(keepMissing(FILES.filter((f) => !isEngine(f) && !isExtra(f))).then(() => skipWaiting()));
 });
 addEventListener("activate", (event) => {
   event.waitUntil((async () => {
@@ -42,7 +44,13 @@ async function answer(request) {
   const cache = await caches.open(CACHE);
   const url = request.url.replace(/[?#].*$/, "").replace(/\/$/, "/index.html");
   // The names of these files change with their content
-  if (isAsset(url)) return (await cache.match(url)) ?? fetch(request);
+  if (isAsset(url)) {
+    const kept = await cache.match(url);
+    if (kept) return kept;
+    const got = await fetch(request);
+    if (got.ok && isExtra(url)) await cache.put(url, got.clone()).catch(() => undefined);
+    return got;
+  }
   try {
     const fresh = await fetch(request);
     if (fresh.ok && FILES.map(at).includes(url)) await cache.put(url, fresh.clone());

@@ -1,8 +1,9 @@
 // Uses the public website in a real browser, the way a visitor does: turns speech into text, opens it again, and saves a clip and a changed video.
 // node test/browsers/run.mjs <safari|iphone|ipad|chrome|firefox|edge> <folder with the recordings> <folder for what is saved>
-// It speaks WebDriver itself, because that is the only way into real Safari, on a Mac and in the simulator of an iPhone.
-import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+// On computers it speaks WebDriver itself, which every browser knows, also Safari. The browser of a phone is only told to open the page, and
+// a small script in the page asks here what to do.
+import { execFileSync, spawn } from "node:child_process";
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,8 +19,33 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A web host that can do no more than GitHub Pages
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2" };
+const phone = kind === "iphone" || kind === "android";
+/** Asks for work and does it. A page that was loaded again gets the work its predecessor didn't finish. */
+const HELPER = `<script>(async () => {
+  const me = String(Math.random());
+  for (;;) {
+    try {
+      const { id, script, given } = await (await fetch("/work?" + me)).json();
+      if (!id) { await new Promise((go) => setTimeout(go, 100)); continue; }
+      const answer = await new Promise((done) => new Function(script)(...given, done));
+      await fetch("/done/" + id, { method: "POST", body: JSON.stringify(answer) });
+    } catch { await new Promise((go) => setTimeout(go, 500)); }
+  }
+})()</script>`;
+let job = null;
 const web = createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
+  if (path === "/work") {
+    const who = new URL(request.url, "http://x").search;
+    if (!job || job.who === who) return void response.end("{}");
+    job.who = who;
+    return void response.end(JSON.stringify({ id: job.id, script: job.script, given: job.given }));
+  }
+  if (path.startsWith("/done/")) {
+    let text = "";
+    request.on("data", (part) => { text += part; }).on("end", () => { response.end("ok"); if (job && `/done/${job.id}` === path) { const { resolve } = job; job = null; resolve(JSON.parse(text)); } });
+    return;
+  }
   if (request.method === "POST") {
     const parts = [];
     request.on("data", (part) => parts.push(part)).on("end", () => { writeFileSync(join(out, path.split("/").pop()), Buffer.concat(parts)); response.end("ok"); });
@@ -28,6 +54,7 @@ const web = createServer((request, response) => {
   let file = path.startsWith(`${BASE}media/`) ? join(media, path.split("/").pop()) : path.startsWith(BASE) ? join(SITE, path.slice(BASE.length)) : "";
   if (file && existsSync(file) && statSync(file).isDirectory()) file = join(file, "index.html");
   if (!file || !existsSync(file)) return void response.writeHead(404).end();
+  if (phone && file.endsWith(".html")) return void response.writeHead(200, { "content-type": "text/html" }).end(readFileSync(file, "utf8").replace("<head>", `<head>${HELPER}`));
   response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": statSync(file).size });
   createReadStream(file).pipe(response);
 }).listen(0);
@@ -37,17 +64,17 @@ const APP = `http://localhost:${web.address().port}${BASE}app/`;
 // The browser
 
 const PORT = 4790;
-const phone = kind === "iphone" || kind === "ipad";
 const DRIVERS = {
   chrome: ["chromedriver", [`--port=${PORT}`], { browserName: "chrome", "goog:chromeOptions": { args: ["--headless=new", "--window-size=1280,900"] } }],
   edge: ["msedgedriver", [`--port=${PORT}`], { browserName: "MicrosoftEdge", "ms:edgeOptions": { args: ["--headless=new", "--window-size=1280,900"] } }],
   firefox: ["geckodriver", ["--port", `${PORT}`], { browserName: "firefox", "moz:firefoxOptions": { args: ["-headless", "--width=1280", "--height=900"] } }],
   safari: ["safaridriver", ["-p", `${PORT}`], { browserName: "safari" }],
-  iphone: ["safaridriver", ["-p", `${PORT}`], { browserName: "safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone", ...(process.env.IOS && { "safari:platformVersion": process.env.IOS }), ...(process.env.UDID && { "safari:deviceUDID": process.env.UDID }) }],
 };
-DRIVERS.ipad = [DRIVERS.iphone[0], DRIVERS.iphone[1], { ...DRIVERS.iphone[2], "safari:deviceType": "iPad" }];
-const [program, args, capabilities] = DRIVERS[kind];
-const driver = spawn(process.env.DRIVER ?? program, args, { stdio: ["ignore", "ignore", "inherit"] });
+const [program, args, capabilities] = DRIVERS[kind] ?? [];
+const driver = phone ? null : spawn(process.env.DRIVER ?? program, args, { stdio: ["ignore", "ignore", "inherit"] });
+const { UDID } = process.env;
+const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { stdio: ["ignore", "ignore", "inherit"], timeout: 120000 });
+const adb = (...a) => execFileSync("adb", a, { maxBuffer: 1e8, timeout: 60000 });
 let session = "";
 const ask = async (method, path, body) => {
   const response = await fetch(`http://127.0.0.1:${PORT}${session}${path}`, { method, ...(method === "POST" && { headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) }) });
@@ -57,8 +84,11 @@ const ask = async (method, path, body) => {
 };
 /** Run a function in the page. */
 const page = async (work, ...given) => {
-  const result = await ask("POST", "/execute/async", {
-    script: `const given = [...arguments], done = given.pop(); (async () => (${work})(...given))().then((value) => done({ value }), (e) => done({ error: String(e && e.message || e) }));`, args: given,
+  const script = `const given = [...arguments], done = given.pop(); (async () => (${work})(...given))().then((value) => done({ value }), (e) => done({ error: String(e && e.message || e) }));`;
+  const result = !phone ? await ask("POST", "/execute/async", { script, args: given }) : await new Promise((resolve) => {
+    job = { id: Math.random(), script, given, resolve };
+    const { id } = job;
+    setTimeout(() => { if (job?.id === id) { job = null; resolve({ error: "The page doesn't answer" }); } }, 60000);
   });
   if (result.error) throw new Error(result.error);
   return result.value;
@@ -72,7 +102,11 @@ const until = async (what, work, seconds, ...given) => {
     await wait(300);
   }
 };
-const picture = async (name) => writeFileSync(join(out, `${kind}-${name}.png`), Buffer.from(await ask("GET", "/screenshot"), "base64"));
+const picture = async (name) => {
+  const file = join(out, `${kind}-${name}.png`);
+  if (kind === "iphone") simctl("io", UDID, "screenshot", file);
+  else writeFileSync(file, phone ? adb("exec-out", "screencap", "-p") : Buffer.from(await ask("GET", "/screenshot"), "base64"));
+};
 
 /** Keep what the page wants to save, and its errors. Has to be repeated after each time the page is loaded. */
 const watch = () => page(() => {
@@ -87,6 +121,10 @@ const watch = () => page(() => {
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (this.download && blobs.has(this.href)) window.kept.push({ name: this.download, blob: blobs.get(this.href) }); else click.call(this); };
 });
+/** Like a visitor: the browser's own command would go around the part that keeps the website for later. */
+const reload = async () => { await page(() => { window.old = true; setTimeout(() => location.reload(), 50); }); await until("the page again", () => !window.old && document.readyState === "complete", 30); };
+/** Messages of an earlier step must not count for the next one. */
+const clear = () => page(() => { document.querySelectorAll(".notice button").forEach((b) => b.click()); });
 const press = async (name) => {
   await until(`button "${name}"`, (n) => [...document.querySelectorAll("button, summary")].some((b) => b.innerText.trim() === n && !b.disabled), 20, name);
   await page((n) => { [...document.querySelectorAll("button, summary")].find((b) => b.innerText.trim() === n && !b.disabled).click(); }, name);
@@ -106,7 +144,7 @@ const read = async (name, seconds) => {
   }, name);
   const end = await until(`text of ${name}`, () => {
     if (document.querySelector("ol.text")) return "text";
-    const bad = document.querySelector(".notice, [role=alert]");
+    const bad = document.querySelector(".notice, [role=alert]") ?? [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Try again")?.closest("section, main");
     return bad && bad.innerText.trim() ? `failed: ${bad.innerText}` : null;
   }, seconds);
   if (end !== "text") throw new Error(end.replace(/\s+/g, " "));
@@ -135,7 +173,7 @@ const saved = async (what, seconds) => {
 
 let failed = 0;
 const check = async (name, work) => {
-  try { log("ok    ", name, "-", (await work()) ?? ""); } catch (error) {
+  try { await clear(); log("ok    ", name, "-", (await work()) ?? ""); } catch (error) {
     failed++;
     log("FAILED", name, "-", error.message);
     await picture(`failed-${name.replace(/\W+/g, "-")}`).catch(() => undefined);
@@ -145,29 +183,44 @@ const EXPECTED = ["network", "computer", "message", "listening"];
 const right = (heard) => { const lost = EXPECTED.filter((w) => !heard.toLowerCase().includes(w)); if (lost.length) throw new Error(`Missing ${lost.join(", ")} in: ${heard}`); };
 
 try {
-  for (let tries = 0; ; tries++) try { await ask("GET", "/status"); break; } catch (error) { if (tries > 40) throw error; await wait(500); }
-  const { sessionId, capabilities: got } = await ask("POST", "/session", { capabilities: { alwaysMatch: capabilities } });
-  session = `/session/${sessionId}`;
-  log(got.browserName, got.browserVersion, got["safari:platformVersion"] ?? got.platformName);
-  await ask("POST", "/timeouts", { script: 60000, pageLoad: 60000 });
-  await ask("POST", "/url", { url: APP });
+  if (kind === "iphone") simctl("openurl", UDID, APP);
+  else if (phone) { adb("reverse", `tcp:${web.address().port}`, `tcp:${web.address().port}`); adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", APP); }
+  else for (let tries = 0; ; tries++) try { await ask("GET", "/status"); break; } catch (error) { if (tries > 40) throw error; await wait(500); }
+  if (!phone) {
+    const { sessionId } = await ask("POST", "/session", { capabilities: { alwaysMatch: capabilities } });
+    session = `/session/${sessionId}`;
+    await ask("POST", "/timeouts", { script: 60000, pageLoad: 60000 });
+    await ask("POST", "/url", { url: APP });
+  }
+  log(await until("the page", () => navigator.userAgent, 150));
   await page(() => localStorage.setItem("textora.browser-settings", JSON.stringify({ stt_model: "quick", language: "en", translate: false })));
   // The page loads itself again once, to be allowed to use all cores
   await until("all cores", () => crossOriginIsolated, 20).catch(() => log("The page did not become isolated"));
-  await ask("POST", "/refresh");
+  await reload();
   await until("the app", () => !!document.querySelector("input[type=file]"), 30);
   await watch();
   log(JSON.stringify(await page(async () => ({
     isolated: crossOriginIsolated, cores: navigator.hardwareConcurrency, videoDecoder: "VideoDecoder" in window, videoEncoder: "VideoEncoder" in window, audioDecoder: "AudioDecoder" in window, audioEncoder: "AudioEncoder" in window,
-    canvas: "OffscreenCanvas" in window, gpu: !!(await navigator.gpu?.requestAdapter().catch(() => null)), locks: !!navigator.locks, recorder: "MediaRecorder" in window, share: "share" in navigator, width: innerWidth,
+    canvas: "OffscreenCanvas" in window, visible: document.visibilityState, drawn: await new Promise((go) => { let n = 0; const next = () => { n++; requestAnimationFrame(next); }; next(); setTimeout(() => go(n), 1000); }), gpu: !!(await navigator.gpu?.requestAdapter().catch(() => null)), locks: !!navigator.locks, recorder: "MediaRecorder" in window, share: "share" in navigator, width: innerWidth,
   }))));
 
+  log("frames", JSON.stringify(await page(async () => {
+    const out = {};
+    const make = (name, work) => { try { const f = work(); out[name] = `${f.format} ${f.codedWidth}x${f.codedHeight}`; f.close(); } catch (e) { out[name] = String(e); } };
+    for (const [w, h] of [[1080, 1920], [720, 1280], [1280, 720], [1920, 1080], [640, 360]]) {
+      const a = new OffscreenCanvas(w, h), b = document.createElement("canvas"); b.width = w; b.height = h;
+      for (const [name, c, o] of [["off", a, { alpha: false }], ["off alpha", new OffscreenCanvas(w, h), {}], ["off read", new OffscreenCanvas(w, h), { willReadFrequently: true }], ["page", b, { alpha: false }]]) { const p = c.getContext("2d", o); p.fillStyle = "red"; p.fillRect(0, 0, w, h); make(`${name} ${w}x${h}`, () => new VideoFrame(c, { timestamp: 0 })); }
+      for (const format of ["RGBA", "BGRX", "I420"]) make(`${format} ${w}x${h}`, () => new VideoFrame(new Uint8Array(w * h * 4), { format, codedWidth: w, codedHeight: h, timestamp: 0 }));
+    }
+    return out;
+  })));
+  log("layout", JSON.stringify(await page(() => [...document.querySelectorAll("header, main, footer, h1")].map((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [e.tagName, Math.round(r.top), Math.round(r.height), s.opacity, s.visibility, s.color]; }))));
   await check("fits the screen", () => page(() => { const wide = document.documentElement.scrollWidth; if (wide > innerWidth) throw new Error(`${wide} px on ${innerWidth} px`); return `${wide} px`; }));
   await check("video to text", async () => { const [heard, took] = await read("talk.mp4", 240); right(heard); return `${took} s with the download: ${heard}`; });
   await picture("text");
   await check("again, with the model here", async () => { const [heard, took] = await read("talk.mp4", 90); right(heard); return `${took} s`; });
   await check("still there after loading again, and plays", async () => {
-    await ask("POST", "/refresh");
+    await reload();
     await until("the text", () => !!document.querySelector("ol.text"), 30);
     await watch();
     return until("the player", () => { const v = document.querySelector("video"); return v && v.readyState >= 1 ? `${v.videoWidth} x ${v.videoHeight}, ${v.duration.toFixed(1)} s` : null; }, 20);
@@ -184,8 +237,8 @@ try {
   failed++;
   log("FAILED", error.message);
 } finally {
-  await ask("DELETE", "").catch(() => undefined);
-  driver.kill();
+  if (!phone) await ask("DELETE", "").catch(() => undefined);
+  driver?.kill();
   web.close();
 }
 log(failed ? `${failed} failed` : "Everything works");

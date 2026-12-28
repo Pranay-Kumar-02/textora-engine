@@ -75,7 +75,7 @@ jobs:
     - name: Get Safari or the iPhone ready
       if: runner.os == 'macOS'
       run: |
-        sudo safaridriver --enable
+        [ -n "${{ matrix.ios }}" ] || sudo safaridriver --enable
         if [ -n "${{ matrix.ios }}" ]; then
           xcrun simctl list devices available | grep -E "^--|iPhone" | head -60
           UDID=$(xcrun simctl list devices available -j | python3 -c '
@@ -90,10 +90,48 @@ jobs:
       shell: bash
       run: |
         case "$RUNNER_OS-${{ matrix.browser }}" in
-          Windows-firefox) export DRIVER="$GECKOWEBDRIVER/geckodriver.exe";; Windows-edge) export DRIVER="$EDGEWEBDRIVER/msedgedriver.exe";;
+          Windows-firefox) export DRIVER="$GeckoWebDriver/geckodriver.exe";; Windows-edge) export DRIVER="$EdgeWebDriver/msedgedriver.exe";;
           Linux-firefox) export DRIVER="$GECKOWEBDRIVER/geckodriver";; Linux-chrome) export DRIVER="$CHROMEWEBDRIVER/chromedriver";;
         esac
         node web/test/browsers/run.mjs ${{ matrix.browser }} "$PWD/recordings" "$PWD/saved"
     - uses: actions/upload-artifact@v4
       if: always()
       with: { name: "${{ matrix.name }}", path: saved, if-no-files-found: ignore }
+
+  android:
+    name: Chrome on Android
+    needs: [website, recordings]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v4
+      with: { sparse-checkout: web/test }
+    - uses: actions/setup-node@v4
+      with: { node-version: "22" }
+    - uses: actions/download-artifact@v4
+      with: { name: website, path: web/dist-site }
+    - uses: actions/download-artifact@v4
+      with: { name: recordings, path: recordings }
+    - name: Allow the emulator to use the processor directly
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+    - name: Use the website
+      uses: ReactiveCircus/android-emulator-runner@v2
+      with:
+        api-level: 35
+        target: google_apis
+        arch: x86_64
+        profile: pixel_6
+        cores: 4
+        ram-size: 4096M
+        disable-animations: true
+        # Without this Chrome first asks who is there
+        script: |
+          adb shell am set-debug-app --persistent com.android.chrome
+          adb shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
+          node web/test/browsers/run.mjs android "$PWD/recordings" "$PWD/saved"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with: { name: Chrome on Android, path: saved, if-no-files-found: ignore }

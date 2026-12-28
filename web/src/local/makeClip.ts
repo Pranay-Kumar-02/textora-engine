@@ -2,6 +2,7 @@ import { ALL_FORMATS, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarg
 import { barsOf, before, drawClip, loadFont, SHAPES, type Look, type Plan } from "./clip";
 import { changeSound, withRoom } from "./make";
 import type { Loudness, Part } from "./words";
+import { canWrite } from "./writes";
 
 const BITRATE = 7_000_000;
 const SOUND = { numberOfChannels: 2, sampleRate: 48000, bitrate: 160_000 };
@@ -12,7 +13,7 @@ export const rateFor = (rate: number) => { while (rate > 31) rate /= 2; return r
 /** Make the video of a clip. Only its own part of the recording is read, so that it takes as long for a short video as for a long one. */
 export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[], loudness: Loudness | null, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   if (!("VideoEncoder" in window)) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
-  await loadFont();
+  await Promise.all([loadFont(), canWrite()]);
   using input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const [picture, sound] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
   if ((picture && !(await picture.canDecode())) || (sound && !(await sound.canDecode()))) throw new Error("This browser can't convert this kind of file.");

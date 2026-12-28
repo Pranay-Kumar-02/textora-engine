@@ -2,6 +2,7 @@ import { ALL_FORMATS, AudioSample, BlobSource, BufferTarget, Conversion, Input, 
 import { fold } from "./formats";
 import type { Line } from "./lines";
 import { after, mark, type Part } from "./words";
+import { canWrite } from "./writes";
 
 /** What to change in a recording. Cuts and hidden parts have the times of the original, and subtitles those after the cuts. */
 export interface Changes { cuts: Part[]; hidden: Part[]; subtitles: Line[] | null }
@@ -15,6 +16,7 @@ export const withRoom = (hidden: Part[]) => hidden.reduce<Part[]>((all, [a, b]) 
 /** Make a new recording: parts cut out, private words replaced by a tone, subtitles drawn into the picture. */
 export async function make(file: Blob, { cuts, hidden: words, subtitles }: Changes, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   const hidden = withRoom(words);
+  await canWrite();
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const picture = await input.getPrimaryVideoTrack();
   if (subtitles && !picture) throw new Error("This file has sound, but no picture to put subtitles on.");

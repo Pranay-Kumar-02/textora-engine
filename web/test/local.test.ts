@@ -6,6 +6,7 @@ import { fold, FORMATS, readSubtitles, type Written } from "../src/local/formats
 import { linesOf } from "../src/local/lines";
 import type { Saved } from "../src/local/store";
 import { chaptersOf, cutChapters, passagesOf, statementsOf } from "../src/local/meaning";
+import { phrasesFor, phrasesIn, spell } from "../src/local/phrases";
 import { wordsOf, type Step } from "../src/local/quick";
 import { cutSound, RATE } from "../src/local/sound";
 import { cleaned, sentencesOf, spreadOver, translated } from "../src/local/translate";
@@ -164,6 +165,31 @@ test("the fast model never gets stuck in one moment", async () => {
   const step: Step = async () => { steps++; return { scores: Float32Array.of(9, 0, 9, 0, 0, 0, 0), keep: () => undefined }; };
   await wordsOf(3, ["▁a", "<blank>"], step);
   assert.equal(steps, 30);
+});
+
+test("words to expect win when they sound possible, and never from silence", async () => {
+  const vocabulary = ["▁Text", "▁text", "ora", "ure", "<blank>"];
+  const heard = async (phrases: string[], silent = false) => {
+    const step: Step = async (at) => ({ scores: Float32Array.of(...(silent ? [0, 0, 0, 0, 9] : at ? [0, 0, 5, 6, 1] : [5, 5.5, 0, 0, 1]), 0, 9, 0, 0, 0), keep: () => undefined });
+    return (await wordsOf(2, vocabulary, step, 0, phrasesFor(phrases, vocabulary))).words.map((w) => w.text).join("");
+  };
+  assert.equal(await heard([]), " texture");
+  assert.equal(await heard(["Textora"]), " textora");
+  assert.equal(await heard(["Textora"], true), "");
+});
+
+test("words to expect are written the way they were typed", () => {
+  const said = (text: string, sure?: number) => text.split(" ").map((w, i) => ({ text: ` ${w}`, start: i, end: i + 1, ...(sure !== undefined && { sure }) }));
+  const fixed = (text: string, typed: string, sure?: number) => spell(said(text, sure), phrasesIn(typed)).map((w) => w.text).join("").trim();
+  assert.equal(fixed("I use open ai, and text ora's app.", "OpenAI, Textora", 0.99), "I use OpenAI, and Textora's app.");
+  assert.equal(fixed("losses at Castul plant in Goodwana.", "Castool; Ngodwana", 0.5), "losses at Castool plant in Ngodwana.");
+  // The model was sure, or doesn't say
+  assert.equal(fixed("a better day", "Bettier", 0.99), "a better day");
+  assert.equal(fixed("the letter came", "Lettner"), "the letter came");
+  assert.equal(fixed("asked Filipe today", "Philippe"), "asked Philippe today");
+  assert.equal(fixed("nothing to do", "", 0.2), "nothing to do");
+  const times = spell(said("met anna lena today", 0.9), ["Annalena"]);
+  assert.deepEqual(times.map((w) => [w.text, w.start, w.end]), [[" met", 0, 1], [" Annalena", 1, 3], [" today", 3, 4]]);
 });
 
 test("sound is cut where it is quiet, without losing any, and silence is left out", () => {

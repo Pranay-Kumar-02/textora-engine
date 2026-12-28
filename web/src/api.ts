@@ -15,7 +15,7 @@ export interface Job {
   has_media: boolean;
   /** When the video was made: "2024-05-31", "2024-05" or "2024", and what says so. */
   made: { date: string | null; from: "you" | "title" | "youtube" | "file" | null };
-  metadata: { title?: string; language?: string; stt_model?: string; translate?: boolean };
+  metadata: { title?: string; language?: string; stt_model?: string; translate?: boolean; phrases?: string };
 }
 
 export interface Session {
@@ -188,6 +188,8 @@ export interface Settings {
   stt_model: string;
   /** Write in English what is said in another language. Only the browser version knows this. */
   translate?: boolean;
+  /** Names and words to expect, with commas between them. Only the browser version knows this. */
+  phrases?: string;
 }
 
 export class ApiError extends Error {

@@ -23,6 +23,7 @@ function savedSettings(): Settings {
     if (LANGUAGES.some(([code]) => code === saved.language)) settings.language = saved.language!;
     if (MODELS.some(({ id }) => id === saved.stt_model)) settings.stt_model = saved.stt_model!;
     settings.translate = saved.translate === true;
+    if (typeof saved.phrases === "string") settings.phrases = saved.phrases;
   } catch {
     // Without storage the settings start fresh each time
   }
@@ -213,6 +214,9 @@ export default function Studio({ session, onAdded }: { session: Session; onAdded
             <select value={model.id} onChange={(e) => change({ stt_model: e.target.value })}>
               {models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
+          </label>
+          <label className="wide">Names or words to expect
+            <input type="text" dir="auto" maxLength={4000} autoComplete="off" spellCheck={false} placeholder="Ngozi Adeyemi, Textora" value={settings.phrases ?? ""} onChange={(e) => change({ phrases: e.target.value })} />
           </label>
         </div>
         {gpu !== null && (

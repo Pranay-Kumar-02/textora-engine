@@ -30,22 +30,26 @@ export function phrasesFor(list: string[], vocabulary: string[], help = HELP): P
   const wanted = list.map((p) => ` ${p}`);
   // How far each phrase is written: [which, letters]
   let open: [number, number][] = [];
+  const look = (better: Map<number, number>, nothing: number, phrase: string, from: number, bonus: number) => {
+    for (let to = from + 1; to <= Math.min(phrase.length, from + longest); to++) {
+      const piece = phrase.slice(from, to);
+      for (const spelled of new Set([piece, piece.toLowerCase()])) {
+        const token = tokens.get(spelled);
+        // A longer piece says more, so a single letter gets less
+        if (token !== undefined && token < nothing) better.set(token, Math.max(better.get(token) ?? 0, bonus * Math.min(1, (to - from) / 3 + 0.34)));
+      }
+    }
+  };
+  let begins: Map<number, number> | null = null;
   const textOf = (token: number) => vocabulary[token]!.replaceAll("▁", " ");
   return {
     help(scores, nothing) {
-      const better = new Map<number, number>();
-      const look = (phrase: string, from: number, bonus: number) => {
-        for (let to = from + 1; to <= Math.min(phrase.length, from + longest); to++) {
-          const piece = phrase.slice(from, to);
-          for (const spelled of new Set([piece, piece.toLowerCase()])) {
-            const token = tokens.get(spelled);
-            // A longer piece says more, so a single letter gets less
-            if (token !== undefined && token < nothing) better.set(token, Math.max(better.get(token) ?? 0, bonus * Math.min(1, (to - from) / 3 + 0.34)));
-          }
-        }
-      };
-      for (const phrase of wanted) look(phrase, 0, help.begin);
-      for (const [which, at] of open) look(wanted[which]!, at, Math.min(help.most, help.go * Math.min(2, 0.6 + at / 6)));
+      if (!begins) {
+        begins = new Map();
+        for (const phrase of wanted) look(begins, nothing, phrase, 0, help.begin);
+      }
+      const better = open.length ? new Map(begins) : begins;
+      for (const [which, at] of open) look(better, nothing, wanted[which]!, at, Math.min(help.most, help.go * Math.min(2, 0.6 + at / 6)));
       for (const [token, bonus] of better) scores[token]! += bonus;
     },
     wrote(token) {
@@ -91,6 +95,13 @@ export function spell(words: Word[], list: string[], like = LIKE): Word[] {
   const close = (i: number): { phrase: string; to: number } | null => {
     let best = like.alike;
     let found: { phrase: string; to: number } | null = null;
+    const heard = new Map<number, string>();
+    const soundOf = (from: number, to: number) => {
+      const key = (from - i) * 100 + to - i;
+      let text = heard.get(key);
+      if (text === undefined) heard.set(key, text = sound(words.slice(from, to + 1).map((w) => w.text).join("")));
+      return text;
+    };
     for (const { phrase, said, size } of sounds) {
       for (let to = Math.max(i, i + size - 2); to <= Math.min(words.length - 1, i + size); to++) {
         const part = words.slice(i, to + 1);
@@ -99,12 +110,14 @@ export function spell(words: Word[], list: string[], like = LIKE): Word[] {
         if (part.length > 1 && wanted.has(bare(part[0]!.text))) continue;
         // Not over the end of a sentence
         if (part.slice(0, -1).some((w) => /[.!?]$/.test(w.text.trim()))) continue;
-        const heard = (from: number) => sound(part.slice(from).map((w) => w.text).join(""));
-        const score = alike(heard(0), said);
+        const all = soundOf(i, to);
+        // So different in length that it can't be
+        if (Math.min(all.length, said.length) <= best * Math.max(all.length, said.length)) continue;
+        const score = alike(all, said);
         // A short name in more words than it has must sound the same, as "cast tool" and "Castool"
         if (part.length > size && said.length < 8 && score < 0.92) continue;
         // A small word before a name is not a part of it
-        if (score > best && (score >= like.blind || part.every((w) => w.sure !== undefined)) && !(part.length > 1 && alike(heard(1), said) >= (part.length > size ? score - 0.15 : score))) { best = score; found = { phrase, to }; }
+        if (score > best && (score >= like.blind || part.every((w) => w.sure !== undefined)) && !(part.length > 1 && alike(soundOf(i + 1, to), said) >= (part.length > size ? score - 0.15 : score))) { best = score; found = { phrase, to }; }
       }
     }
     return found;

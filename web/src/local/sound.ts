@@ -1,8 +1,8 @@
 import { ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Output, WavOutputFormat } from "mediabunny";
 import { canOpen, openWithOwn } from "./codecs";
+import { RATE } from "./known";
 
-/** What all the models listen to: samples for each second, on one channel. */
-export const RATE = 16000;
+export { RATE };
 
 /** Take the sound out of a video or audio file, as one channel. Read in pieces, so that long files fit into memory. */
 export async function readSound(file: Blob, onProgress: (done: number) => void): Promise<Int16Array> {

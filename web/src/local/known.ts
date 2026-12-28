@@ -1,4 +1,6 @@
-/** Which model knows which language. */
+/** Which model knows which language, and what they all listen to: samples for each second, on one channel. */
+
+export const RATE = 16000;
 
 /** The models for languages other than English, about 30 to 40 MB each. [our code, the model's own code where it differs] */
 const FILES: Record<string, string> = {

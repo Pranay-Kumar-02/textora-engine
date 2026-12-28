@@ -23,13 +23,13 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 const phone = ["iphone", "android", "window"].includes(kind);
 /** Asks for work and does it. A page that was loaded again gets the work its predecessor didn't finish. */
 const HELPER = `<script>(async () => {
-  const me = String(Math.random());
   for (;;) {
     try {
-      const { id, script, given } = await (await fetch("/work?" + me)).json();
+      const { id, script, given } = await (await fetch("/work", { cache: "no-store" })).json();
       if (!id) { await new Promise((go) => setTimeout(go, 100)); continue; }
       const answer = await new Promise((done) => new Function(script)(...given, done));
-      await fetch("/done/" + id, { method: "POST", body: JSON.stringify(answer) });
+      // An answer that gets lost on the way is sent again
+      for (;;) try { await fetch("/done/" + id, { method: "POST", body: JSON.stringify(answer) }); break; } catch { await new Promise((go) => setTimeout(go, 300)); }
     } catch { await new Promise((go) => setTimeout(go, 500)); }
   }
 })()</script>`;
@@ -37,9 +37,8 @@ let job = null;
 const web = createServer((request, response) => {
   const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
   if (path === "/work") {
-    const who = new URL(request.url, "http://x").search;
-    if (!job || job.who === who) return void response.end("{}");
-    job.who = who;
+    // The page only asks when it has nothing to do. If it was given this already, that got lost
+    if (!job) return void response.end("{}");
     return void response.end(JSON.stringify({ id: job.id, script: job.script, given: job.given }));
   }
   if (path.startsWith("/done/")) {
@@ -59,6 +58,8 @@ const web = createServer((request, response) => {
   response.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", "content-length": statSync(file).size });
   createReadStream(file).pipe(response);
 }).listen(0);
+// Safari doesn't repeat an answer that was sent on a connection which was just closed
+web.keepAliveTimeout = 600000;
 await new Promise((resolve) => web.on("listening", resolve));
 const APP = `http://localhost:${web.address().port}${BASE}app/`;
 

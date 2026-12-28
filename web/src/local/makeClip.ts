@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, VideoSampleSink } from "mediabunny";
-import { barsOf, before, canvasOf, drawClip, loadFont, SHAPES, type Look, type Plan } from "./clip";
+import { barsOf, before, drawClip, filmPen, loadFont, SHAPES, type Look, type Plan } from "./clip";
 import { changeSound, withRoom } from "./make";
 import type { Loudness, Part } from "./words";
 import { canWrite } from "./writes";
@@ -25,12 +25,11 @@ export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[
   let codec = await find();
   if (!codec) { [width, height] = [(width * 2) / 3, (height * 2) / 3]; codec = await find(); }
   if (!codec) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
-  const canvas = canvasOf(width, height);
-  const pen = canvas.getContext("2d", { alpha: false })!;
+  const pen = filmPen(width, height);
 
   const target = new BufferTarget();
   const output = new Output({ format, target });
-  const frames = new CanvasSource(canvas, { codec, bitrate: BITRATE, keyFrameInterval: 2 });
+  const frames = new CanvasSource(pen.canvas, { codec, bitrate: BITRATE, keyFrameInterval: 2 });
   const fps = rateFor(picture ? (await picture.computePacketStats(120)).averagePacketRate : 30);
   output.addVideoTrack(frames, { frameRate: fps });
   const count = Math.max(1, Math.round(plan.length * fps));

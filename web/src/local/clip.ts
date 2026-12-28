@@ -98,8 +98,19 @@ export function barsOf(loudness: Loudness, { outside, length }: Plan, count = 48
 }
 
 type Pen = CanvasRenderingContext2D;
-/** Not an OffscreenCanvas: Safari can't always make a video from one, and older browsers don't have it. */
+/** Not an OffscreenCanvas, because older browsers don't have it. */
 export const canvasOf = (width: number, height: number) => Object.assign(document.createElement("canvas"), { width, height });
+
+let plain: boolean | null = null;
+/** To draw the pictures of a video. Safari can't always read what the graphics chip has drawn, and then the processor has to draw. */
+export function filmPen(width: number, height: number): Pen {
+  plain ??= (() => {
+    const canvas = canvasOf(256, 256);
+    canvas.getContext("2d", { alpha: false })!.fillRect(0, 0, 256, 256);
+    try { new VideoFrame(canvas, { timestamp: 0 }).close(); return false; } catch { return true; }
+  })();
+  return canvasOf(width, height).getContext("2d", { alpha: false, willReadFrequently: plain })!;
+}
 /** One picture of the recording, wherever it comes from. */
 export interface Frame { width: number; height: number; draw: (pen: Pen, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => void }
 export interface Moment { frame: Frame | null; time: number; plan: Plan; bars: number[] | null }

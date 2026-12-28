@@ -128,8 +128,8 @@ const reload = async () => { await page(() => { window.old = true; setTimeout(()
 /** Messages of an earlier step must not count for the next one. */
 const clear = () => page(() => { document.querySelectorAll(".notice button").forEach((b) => b.click()); });
 const press = async (name) => {
-  await until(`button "${name}"`, (n) => [...document.querySelectorAll("button, summary")].some((b) => b.innerText.trim() === n && !b.disabled), 20, name);
-  await page((n) => { [...document.querySelectorAll("button, summary")].find((b) => b.innerText.trim() === n && !b.disabled).click(); }, name);
+  await until(`button "${name}"`, (n) => [...document.querySelectorAll("button, summary")].some((b) => b.innerText.trim().split("\n")[0] === n && !b.disabled), 20, name);
+  await page((n) => { [...document.querySelectorAll("button, summary")].find((b) => b.innerText.trim().split("\n")[0] === n && !b.disabled).click(); }, name);
 };
 const text = () => page(() => document.querySelector("ol.text")?.innerText.replace(/\s+/g, " ") ?? "");
 const open = async () => { await page(() => { location.hash = "#/"; }); await until("place for files", () => !!document.querySelector("input[type=file]"), 20); };
@@ -207,18 +207,6 @@ try {
     canvas: "OffscreenCanvas" in window, visible: document.visibilityState, drawn: await new Promise((go) => { let n = 0; const next = () => { n++; requestAnimationFrame(next); }; next(); setTimeout(() => go(n), 1000); }), gpu: !!(await navigator.gpu?.requestAdapter().catch(() => null)), locks: !!navigator.locks, recorder: "MediaRecorder" in window, share: "share" in navigator, width: innerWidth,
   }))));
 
-  log("frames", JSON.stringify(await page(async () => {
-    const out = {};
-    if (!window.VideoFrame || !window.OffscreenCanvas) return "none";
-    const make = (name, work) => { try { const f = work(); out[name] = `${f.format} ${f.codedWidth}x${f.codedHeight}`; f.close(); } catch (e) { out[name] = String(e); } };
-    for (const [w, h] of [[1080, 1920], [720, 1280], [1280, 720], [1920, 1080], [640, 360]]) {
-      const a = new OffscreenCanvas(w, h), b = document.createElement("canvas"); b.width = w; b.height = h;
-      for (const [name, c, o] of [["off", a, { alpha: false }], ["off alpha", new OffscreenCanvas(w, h), {}], ["off read", new OffscreenCanvas(w, h), { willReadFrequently: true }], ["page", b, { alpha: false }]]) { const p = c.getContext("2d", o); p.fillStyle = "red"; p.fillRect(0, 0, w, h); make(`${name} ${w}x${h}`, () => new VideoFrame(c, { timestamp: 0 })); }
-      for (const format of ["RGBA", "BGRX", "I420"]) make(`${format} ${w}x${h}`, () => new VideoFrame(new Uint8Array(w * h * 4), { format, codedWidth: w, codedHeight: h, timestamp: 0 }));
-    }
-    return out;
-  })));
-  log("layout", JSON.stringify(await page(() => [...document.querySelectorAll("header, main, footer, h1")].map((e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return [e.tagName, Math.round(r.top), Math.round(r.height), s.opacity, s.visibility, s.color]; }))));
   await check("fits the screen", () => page(() => { const wide = document.documentElement.scrollWidth; if (wide > innerWidth) throw new Error(`${wide} px on ${innerWidth} px`); return `${wide} px`; }));
   await check("video to text", async () => { const [heard, took] = await read("talk.mp4", 240); right(heard); return `${took} s with the download: ${heard}`; });
   await picture("text");
@@ -234,6 +222,7 @@ try {
   await check("fits the screen while editing", () => page(() => { const wide = document.documentElement.scrollWidth; if (wide > innerWidth) throw new Error(`${wide} px on ${innerWidth} px`); return `${wide} px`; }));
   await check("saves the video without the pauses", async () => { await press("Cut"); await press("Cut pauses"); await wait(500); await press("Save video"); return saved("the video", 150); });
   await press("Done").catch(() => undefined);
+  await check("draws the subtitles into the video", async () => { await press("Download"); await press("Video with subtitles"); return saved("the video with subtitles", 150); });
   for (const name of readdirSync(media).filter((n) => n !== "talk.mp4").sort()) await check(`reads ${name}`, async () => { const [heard, took] = await read(name, 60); right(heard); return `${took} s`; });
   const wrong = await page(() => window.wrong);
   if (wrong.length) { failed++; log("FAILED errors in the page -", wrong.join(" | ")); }

@@ -56,10 +56,11 @@ const DECODERS: Partial<Record<AudioCodec, (config: AudioDecoderConfig) => Promi
 
 /** The kinds of sound this browser can't open, by their name in WebCodecs. */
 const missing = new Set<string>();
+let all = !("AudioDecoder" in globalThis);
 
 class OwnDecoder extends CustomAudioDecoder {
   static override supports(codec: AudioCodec, config: AudioDecoderConfig): boolean {
-    return codec in DECODERS && (!("AudioDecoder" in globalThis) || missing.has(codec === "aac" ? config.codec : codec));
+    return codec in DECODERS && (all || missing.has(codec === "aac" ? config.codec : codec));
   }
   #decoder!: Decoder;
   #first = true;
@@ -93,8 +94,14 @@ export const canOpen: () => Promise<void> = once(async () => {
   for (const name of ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29", "mp4a.67", "mp3", "opus"]) if (!(await knows(name))) missing.add(name);
   // It can only be asked about with a file at hand. Safari says that it knows FLAC, and then can't open it
   if (isWebKit) missing.add("flac");
-  if (missing.size || !("AudioDecoder" in globalThis)) registerDecoder(OwnDecoder);
+  registerDecoder(OwnDecoder);
 });
+
+/** Some browsers say that they can open a sound, and then can't. Returns whether there is something else to try. */
+export function openWithOwn(): boolean {
+  if (all) return false;
+  return (all = true);
+}
 
 export function once(work: () => Promise<void>): () => Promise<void> {
   let done: Promise<void> | null = null;

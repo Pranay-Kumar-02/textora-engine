@@ -92,6 +92,9 @@ jobs:
           xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b
           echo "UDID=$UDID" >> "$GITHUB_ENV"
         fi
+    - name: Get what a Linux computer has to play videos
+      if: matrix.browser == 'firefox' && runner.os == 'Linux'
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
     - name: Use the website
       shell: bash
       run: |

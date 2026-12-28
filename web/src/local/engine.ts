@@ -15,6 +15,7 @@ import type { StrongRequest } from "./strong.worker";
 import { SURE, type Elsewhere, type TinyRequest } from "./tinyasr/ask";
 import { sentencesOf, translated } from "./translate";
 import type { TranslateEvent, TranslateRequest } from "./translate.worker";
+import type { Look, Plan } from "./clip";
 import { cutLines, HIDDEN, hideLines, isIn, loudnessOf, wordsIn, type Loudness } from "./words";
 import { zip } from "./zip";
 
@@ -428,6 +429,14 @@ async function made(id: string, { cut, subtitles }: { cut: boolean; subtitles: b
   return (await import("./make")).make(file, { cuts: cut ? cuts : [], hidden, subtitles: !subtitles ? null : cut ? cutLines(lines, cuts).lines : lines }, onProgress, signal);
 }
 
+/** A short clip in another shape. The plan says which part, and what is hidden is hidden here too. */
+async function clip(id: string, plan: Plan, look: Look, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
+  const [file, { hidden = [] }] = await Promise.all([store.media(id), own(id)]);
+  if (!file) throw new Error("The recording isn't in this browser.");
+  const { makeClip } = await import("./makeClip");
+  return makeClip(file, plan, look, hidden, heardAs?.id === id ? heardAs.loudness : null, onProgress, signal);
+}
+
 let heardAs: { id: string; loudness: Loudness } | null = null;
 /** How loud the recording is at each moment, to find pauses and quiet places to cut. */
 async function loudness(id: string): Promise<Loudness> {
@@ -520,5 +529,5 @@ export const local = {
     const chapters = await findChapters(saved, onProgress);
     return safeChapters(await change(saved, { chapters }))!;
   },
-  rename, linesSoFar, hasGpu, prepare, make: made, loudness, everything,
+  rename, linesSoFar, hasGpu, prepare, make: made, clip, loudness, everything,
 };

@@ -37,6 +37,7 @@ Open the [website](https://pranay-kumar-02.github.io/textora-engine/), choose a 
 | **Get the text** | Video and sound files, many at once. Record your microphone, the sound of a tab, or both sides of a call. Over 90 languages, and into English. See who is speaking. |
 | **Correct it** | Edit next to the video, split and join lines, find and replace, remove "um" and "uh", move all times, undo everything. Go through the words the model was unsure about, and hear each one. |
 | **Cut it** | Choose words in the text, and they are cut out of the video too. Cut every "um" and long pause in one click, and save a new video. |
+| **Make short clips** | Choose words or a length, and save that part as a tall, square or wide video with the captions in the picture, word by word. You choose which part of the picture stays. No watermark. |
 | **Hide private details** | Finds phone numbers, emails and names you type, blacks them out in the text and puts a tone over them in the sound. It can miss some, so check the result. |
 | **Find things** | Search all your texts at once, by word or by meaning, and go to the moment. See the chapters of a long talk. |
 | **Take it with you** | TXT, Word, SRT, VTT, Markdown, CSV, LRC, JSON, PDF, a video with the subtitles in the picture, or everything in one ZIP. Translate it from English into Spanish, French, German or Dutch first if you like. |

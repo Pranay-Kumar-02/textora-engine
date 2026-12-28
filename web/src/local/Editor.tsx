@@ -45,7 +45,7 @@ const Row = memo(function Row({ line, i, now, actions }: { line: Line; i: number
   );
 });
 
-const MODES: [Mode | "write", string][] = [["write", "Write"], ["check", "Check words"], ["cut", "Cut"], ["hide", "Hide private"]];
+const MODES: [Mode | "write", string][] = [["write", "Write"], ["check", "Check words"], ["cut", "Cut"], ["clip", "Clip"], ["hide", "Hide private"]];
 
 interface Props {
   jobId: string;

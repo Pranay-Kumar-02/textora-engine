@@ -1,6 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import { CORES, fetched } from "./download";
 import { earsOf, hear, readVocabulary, write, type Parakeet } from "./parakeet";
+import { keepRoom } from "./room";
 import { cutSound, RATE, readSound } from "./sound";
 import type { SpeechEvent } from "./speech.worker";
 
@@ -23,6 +24,9 @@ const isGuessing = (sure: number, tokens: number) => tokens > 0 && sure / tokens
 
 /** Shorter pieces need less memory, and came out just as accurate. */
 const LONGEST = 20;
+
+// It uses about 280 MB
+keepRoom(512 * 2 ** 20);
 
 const post = (event: SpeechEvent | { type: "not English" }) => postMessage(event);
 

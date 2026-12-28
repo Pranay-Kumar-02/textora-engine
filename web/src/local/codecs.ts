@@ -1,4 +1,5 @@
 import { AudioSample, CustomAudioDecoder, registerDecoder, type AudioCodec, type EncodedPacket } from "mediabunny";
+import { isWebKit } from "./room";
 
 /**
  * Sound for browsers that can't open it themselves. Safari has no AudioDecoder before version 26, and others don't know every kind of file.
@@ -56,7 +57,8 @@ const DECODERS: Partial<Record<AudioCodec, (config: AudioDecoderConfig) => Promi
 
 /** The kinds of sound this browser can't open, by their name in WebCodecs. */
 const missing = new Set<string>();
-let all = !("AudioDecoder" in globalThis);
+/** Safari's own decoder can crash the whole page when it is stopped in the middle of a file. */
+let all = isWebKit || !("AudioDecoder" in globalThis);
 
 class OwnDecoder extends CustomAudioDecoder {
   static override supports(codec: AudioCodec, config: AudioDecoderConfig): boolean {
@@ -83,8 +85,6 @@ class OwnDecoder extends CustomAudioDecoder {
   close(): void { this.#decoder?.free(); }
 }
 
-export const isWebKit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
-
 /** Has to be done before a file is opened. */
 export const canOpen: () => Promise<void> = once(async () => {
   const knows = async (codec: string) => {
@@ -92,8 +92,6 @@ export const canOpen: () => Promise<void> = once(async () => {
     return AudioDecoder.isConfigSupported({ codec, sampleRate: 48000, numberOfChannels: 2 }).then(({ supported }) => !!supported, () => false);
   };
   for (const name of ["mp4a.40.2", "mp4a.40.5", "mp4a.40.29", "mp4a.67", "mp3", "opus"]) if (!(await knows(name))) missing.add(name);
-  // It can only be asked about with a file at hand. Safari says that it knows FLAC, and then can't open it
-  if (isWebKit) missing.add("flac");
   registerDecoder(OwnDecoder);
 });
 

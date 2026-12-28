@@ -183,6 +183,8 @@ test("words to expect are written the way they were typed", () => {
   const fixed = (text: string, typed: string, sure?: number) => spell(said(text, sure), phrasesIn(typed)).map((w) => w.text).join("").trim();
   assert.equal(fixed("I use open ai, and text ora's app.", "OpenAI, Textora", 0.99), "I use OpenAI, and Textora's app.");
   assert.equal(fixed("losses at Castul plant in Goodwana.", "Castool; Ngodwana", 0.5), "losses at Castool plant in Ngodwana.");
+  assert.equal(fixed("initiatives in Gondwana that", "Ngodwana", 0.5), "initiatives in Gondwana that");
+  assert.equal(fixed("absorption at cast tool and large mold", "Castool, Large Mould", 0.5), "absorption at Castool and Large Mould");
   // The model was sure, or doesn't say
   assert.equal(fixed("a better day", "Bettier", 0.99), "a better day");
   assert.equal(fixed("the letter came", "Lettner"), "the letter came");

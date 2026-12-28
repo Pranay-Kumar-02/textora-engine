@@ -104,7 +104,7 @@ export function spell(words: Word[], list: string[], like = LIKE): Word[] {
         // A short name in more words than it has must sound the same, as "cast tool" and "Castool"
         if (part.length > size && said.length < 8 && score < 0.92) continue;
         // A small word before a name is not a part of it
-        if (score > best && (score >= like.blind || part.every((w) => w.sure !== undefined)) && !(part.length > 1 && alike(heard(1), said) >= (part.length > size ? like.alike : score))) { best = score; found = { phrase, to }; }
+        if (score > best && (score >= like.blind || part.every((w) => w.sure !== undefined)) && !(part.length > 1 && alike(heard(1), said) >= (part.length > size ? score - 0.15 : score))) { best = score; found = { phrase, to }; }
       }
     }
     return found;

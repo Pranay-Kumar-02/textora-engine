@@ -225,8 +225,8 @@ try {
   await check("saves the video without the pauses", async () => { await press("Cut"); await press("Cut pauses"); await wait(500); await press("Save video"); return saved("the video", 150); });
   await press("Done").catch(() => undefined);
   await check("draws the subtitles into the video", async () => { await press("Download"); await press("Video with subtitles"); return saved("the video with subtitles", 150); });
-  for (const name of readdirSync(media).filter((n) => n !== "talk.mp4").sort()) await check(`reads ${name}`, async () => { const [heard, took] = await read(name, 60); right(heard); return `${took} s`; });
-  const wrong = await page(() => window.wrong);
+  for (const name of readdirSync(media).filter((n) => n !== "talk.mp4").sort()) await check(`reads ${name}`, async () => { const [heard, took] = await read(name, 60); right(heard); if (await page(() => !window.kept)) throw new Error("The browser loaded the page again by itself"); return `${took} s`; });
+  const wrong = await page(() => window.wrong ?? []);
   if (wrong.length) { failed++; log("FAILED errors in the page -", wrong.join(" | ")); }
 } catch (error) {
   failed++;

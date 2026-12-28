@@ -41,6 +41,7 @@ The views only talk to `api` in `src/api.ts`. The `#engine` alias in `vite.confi
 | `voices.ts`, `voices.worker.ts` | Who is speaking. A port of `src/textora_engine/diarization/voices.py`, so change both together |
 | `meaning.ts`, `understand.ts` | Search by meaning, and chapters. The passages follow `src/textora_engine/search/text.py` |
 | `translate.ts`, `pairs.ts` | Translation. Only language pairs whose model was tried are listed |
+| `codecs.ts`, `writes.ts` | Readers for sound that a browser can't open, and a writer for AAC. Loaded only where they are needed |
 | `offline.js` | The service worker. The build adds the list of files |
 
 `npm test` checks the text, subtitle, editing and search logic of the browser version.

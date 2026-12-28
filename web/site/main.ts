@@ -18,4 +18,5 @@ addCopyButtons();
 const begin = document.querySelector<HTMLElement>(".begin");
 if (begin) beginHere(begin);
 // Ready before the app is opened, see src/local/offline.js
-if (import.meta.env.MODE === "public" && import.meta.env.PROD) void navigator.serviceWorker?.register(new URL("./sw.js", location.href)).catch(() => undefined);
+if (import.meta.env.MODE === "public" && import.meta.env.PROD) void navigator.serviceWorker?.register(new URL("./sw.js", location.href))
+  .then(() => navigator.serviceWorker.ready).then((r) => r.active?.postMessage("keep site")).catch(() => undefined);

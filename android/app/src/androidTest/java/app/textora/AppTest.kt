@@ -72,13 +72,16 @@ class AppTest {
 
     private fun text(part: String) = By.text(Pattern.compile(".*${Pattern.quote(part)}.*", Pattern.DOTALL or Pattern.CASE_INSENSITIVE))
 
-    private fun scrollTo(what: BySelector): UiObject2 {
+    private fun scrollTo(what: BySelector): UiObject2 = lookFor(what) ?: find(what)
+
+    /** Scrolls through the page once. */
+    private fun lookFor(what: BySelector): UiObject2? {
         repeat(12) {
             device.findObject(what)?.let { return it }
             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 3, 25)
             Thread.sleep(400)
         }
-        return find(what)
+        return null
     }
 
     /** Opens the app anew, like after it was closed. */
@@ -103,7 +106,13 @@ class AppTest {
 
     @Test fun b_opensAVideoAndSavesItsText() {
         home()
-        scrollTo(text("Packets and routers")).click()
+        val video = text("Packets and routers")
+        // Android's copy of the page can lack the list for good although it is on the screen. A new page gets a new copy
+        val found = lookFor(video) ?: run {
+            home()
+            scrollTo(video)
+        }
+        found.click()
         find(text("cut into small packets"))
         picture("3-video")
         scrollTo(By.text("Download Text")).click()

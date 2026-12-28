@@ -83,7 +83,7 @@ class OwnDecoder extends CustomAudioDecoder {
   close(): void { this.#decoder?.free(); }
 }
 
-const isWebKit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
+export const isWebKit = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium/.test(navigator.userAgent);
 
 /** Has to be done before a file is opened. */
 export const canOpen: () => Promise<void> = once(async () => {

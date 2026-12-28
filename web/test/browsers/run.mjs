@@ -148,7 +148,7 @@ const read = async (name, seconds) => {
   const end = await until(`text of ${name}`, () => {
     if (document.querySelector("ol.text")) return "text";
     const bad = document.querySelector(".notice, [role=alert]") ?? [...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Try again")?.closest("section, main");
-    return bad && bad.innerText.trim() ? `failed: ${bad.innerText}` : null;
+    return bad && bad.innerText.trim() ? `failed: ${bad.innerText} ${bad.querySelector("pre")?.textContent ?? ""}` : null;
   }, seconds);
   if (end !== "text") throw new Error(end.replace(/\s+/g, " "));
   await until("the whole text", () => [...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Edit"), 90);

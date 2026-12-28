@@ -130,7 +130,8 @@ class AppTest {
         find(By.pkg(Pattern.compile(".*documentsui")))
         picture("6-choose")
         find(text("phone-video")).click()
-        find(text("phone-video"))
+        // Android's window shows the file's name too, and Textora shows it with ".mp4" until the whole file has arrived
+        find(By.pkg(context.packageName).text("phone-video"))
         picture("7-uploaded")
         assertEquals(context.packageName, device.currentPackageName)
     }

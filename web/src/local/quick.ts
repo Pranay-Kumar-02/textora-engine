@@ -1,3 +1,4 @@
+import type { Phrases } from "./phrases";
 import type { Word } from "./speech.worker";
 
 /** The words of Parakeet TDT: at each moment the model says one token, and how many moments to go on. */
@@ -25,7 +26,7 @@ function chance(scores: Float32Array, choice: number, to: number): number {
   return 1 / sum;
 }
 
-export async function wordsOf(moments: number, vocabulary: string[], step: Step, from = 0): Promise<Heard> {
+export async function wordsOf(moments: number, vocabulary: string[], step: Step, from = 0, phrases: Phrases | null = null): Promise<Heard> {
   const nothing = vocabulary.length - 1;
   const words: Word[] = [];
   let last = nothing;
@@ -34,10 +35,15 @@ export async function wordsOf(moments: number, vocabulary: string[], step: Step,
   let tokens = 0;
   for (let at = 0; at < moments;) {
     const { scores, keep } = await step(at, last);
-    const token = highest(scores, 0, nothing + 1);
+    let token = highest(scores, 0, nothing + 1);
+    if (phrases && token !== nothing) {
+      phrases.help(scores, nothing);
+      token = highest(scores, 0, nothing + 1);
+    }
     let skip = highest(scores, nothing + 1, scores.length) - nothing - 1;
     if (token !== nothing) {
       keep();
+      phrases?.wrote(token);
       last = token;
       here++;
       tokens++;

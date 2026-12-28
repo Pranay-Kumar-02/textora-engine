@@ -5,6 +5,7 @@ import { search } from "./find";
 import { FORMATS, readSubtitles, type Written } from "./formats";
 import { linesOf, type Line } from "./lines";
 import { SMALL, STRONG, WHISPER } from "./known";
+import { phrasesIn, spell } from "./phrases";
 import type { QuickRequest } from "./quick.worker";
 import type { SpeechEvent, SpeechRequest, Word } from "./speech.worker";
 import type { Chapter } from "./meaning";
@@ -112,11 +113,12 @@ async function transcribe(id: string, next: Saved, metadata: Job["metadata"]): P
     const file = await stored();
     await update(next, { state: "AUDIO_EXTRACTION", progress: null });
     const words: Word[] = [];
+    const phrases = phrasesIn(metadata.phrases ?? "");
     const hear = (event: SpeechEvent) => {
       if (event.type === "sound") show(id, { state: "AUDIO_EXTRACTION", progress: event.done });
       if (event.type === "model") show(id, { state: "MODEL_DOWNLOAD", progress: event.done });
       if (event.type === "words") {
-        words.push(...event.words);
+        words.push(...spell(event.words, phrases));
         show(id, { state: "TRANSCRIBING", progress: event.done }, linesOf(words));
       }
       if (event.type === "done") show(id, {}, linesOf(words));
@@ -205,8 +207,9 @@ function run(kind: Kind, request: QuickRequest | StrongRequest | SpeechRequest |
   });
 }
 
-async function listen(file: Blob, { stt_model = "quick", language = "auto", translate = false }: Job["metadata"], on: (event: SpeechEvent) => void): Promise<Heard> {
+async function listen(file: Blob, { stt_model = "quick", language = "auto", translate = false, phrases: typed = "" }: Job["metadata"], on: (event: SpeechEvent) => void): Promise<Heard> {
   const fast = stt_model === "quick";
+  const phrases = phrasesIn(typed);
   // The smallest Whisper starts sooner on the processor than on the graphics chip
   const gpu = !fast && await hasGpu;
   let spoken = language === "auto" ? null : language;
@@ -223,15 +226,15 @@ async function listen(file: Blob, { stt_model = "quick", language = "auto", tran
     }
     // When it is not clear, the English model says whether this is English
     if (fast && (spoken === "en" || sure < SURE)) {
-      const heard = await run("quick", { sound, check: spoken !== "en" }, on);
+      const heard = await run("quick", { sound, check: spoken !== "en", phrases }, on);
       if (heard) return heard as Heard;
     }
     if (gpu && spoken && STRONG.has(spoken)) {
-      const heard = (await run("strong", { sound, language: spoken }, on))!;
+      const heard = (await run("strong", { sound, language: spoken, phrases }, on))!;
       if ("duration" in heard) return heard;
       // The graphics chip can't do it. The fast models are nearly as good as Whisper, and need seconds instead of minutes
       sound = heard.sound;
-      if (spoken === "en") return (await run("quick", { sound, check: false }, on)) as Heard;
+      if (spoken === "en") return (await run("quick", { sound, check: false, phrases }, on)) as Heard;
     }
     if (spoken && SMALL.has(spoken) && (fast || gpu || !STRONG.has(spoken))) return (await run("tiny", { sound, language: spoken }, on)) as Heard;
   }
@@ -418,10 +421,10 @@ export const api: Engine = {
       void navigator.storage?.persist?.();
       if (!old) await store.putMedia(source, file);
     }
-    const { language, stt_model, translate } = settings;
+    const { language, stt_model, translate, phrases } = settings;
     const job: Job = {
       id: source, source_uri: source, state: (subtitles ? "COMPLETED" : "QUEUED") satisfies JobState, progress: null, created_at: old?.job.created_at ?? now, updated_at: now,
-      error_code: null, error_message: null, has_media: !subtitles, made: { date: null, from: null }, metadata: { title: name, language, stt_model, translate },
+      error_code: null, error_message: null, has_media: !subtitles, made: { date: null, from: null }, metadata: { title: name, language, stt_model, translate, ...(phrases && { phrases }) },
     };
     const saved: Saved = { job, language: subtitles && language !== "auto" ? language : "unknown", lines, duration: lines.at(-1)?.end ?? 0, people: [], says: lines.map(() => null) };
     texts.set(source, saved);

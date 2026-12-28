@@ -1,5 +1,6 @@
 import type { InferenceSession, Tensor, TypedTensor } from "onnxruntime-web";
 import { fetched } from "./download";
+import { phrasesFor } from "./phrases";
 import { wordsOf, type Heard, type Step } from "./quick";
 import { RATE } from "./sound";
 
@@ -36,8 +37,8 @@ export async function hear({ bands, ears, Tensor }: Parakeet, sound: Int16Array,
   return { ...await ears({ data: features!.data as Float32Array, dims: features!.dims }, (lengths!.data as BigInt64Array)[0]!), from: from / RATE };
 }
 
-/** Write down what was heard. */
-export function write({ vocabulary, mouth, layers, Tensor }: Parakeet, { found, moments, from }: Impression): Promise<Heard> {
+/** Write down what was heard. The phrases are names and words to expect. */
+export function write({ vocabulary, mouth, layers, Tensor }: Parakeet, { found, moments, from }: Impression, phrases: string[] = []): Promise<Heard> {
   const [, width, room] = found.dims as [number, number, number];
   const all = found.data;
   const silence = () => new Tensor("float32", new Float32Array(layers * 640), [layers, 1, 640]);
@@ -51,5 +52,5 @@ export function write({ vocabulary, mouth, layers, Tensor }: Parakeet, { found, 
     }, ["outputs", "output_states_1", "output_states_2"]);
     return { scores: said.outputs!.data as Float32Array, keep: () => { state = [said.output_states_1 as TypedTensor<"float32">, said.output_states_2 as TypedTensor<"float32">]; } };
   };
-  return wordsOf(moments, vocabulary, step, from);
+  return wordsOf(moments, vocabulary, step, from, phrases.length ? phrasesFor(phrases, vocabulary) : null);
 }

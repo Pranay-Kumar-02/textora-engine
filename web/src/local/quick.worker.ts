@@ -8,7 +8,7 @@ import type { SpeechEvent } from "./speech.worker";
 /** Turns English speech into text inside the browser, many times faster than Whisper. The sound never leaves the device. */
 
 /** With check it says so when this doesn't sound like English. "open" only gets the model ready. */
-export type QuickRequest = { sound: Blob | Int16Array; check: boolean } | "open";
+export type QuickRequest = { sound: Blob | Int16Array; check: boolean; phrases: string[] } | "open";
 
 // Parakeet TDT-CTC 110M by NVIDIA (CC BY 4.0), made small by mewse. Always the same files, whatever is published there later
 const FILES = "https://huggingface.co/mewse/parakeet-tdt_ctc-110m-onnx-int4/resolve/0c0efa6d1b69d8a6dfcf4b3a4f78f5a2fc2369de";
@@ -63,7 +63,7 @@ if (!self.name.startsWith("em-pthread")) self.onmessage = async ({ data }: Messa
     // What is heard before that is clear waits
     const waiting: SpeechEvent[] = [];
     for (const [from, to] of cutSound(sound, LONGEST)) {
-      const heard = await write(models, await hear(models, sound, from, to));
+      const heard = await write(models, await hear(models, sound, from, to), data.phrases);
       sure += heard.sure * heard.tokens;
       tokens += heard.tokens;
       if (!checked && tokens >= ENOUGH) {

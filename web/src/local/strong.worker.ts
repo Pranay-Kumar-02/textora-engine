@@ -12,7 +12,7 @@ keepRoom(2 ** 30);
 /** Turns speech in 25 languages into text with a large model on the graphics chip. The sound never leaves the device. */
 
 /** "open" only gets the model ready. */
-export type StrongRequest = { sound: Blob | Int16Array; language: string } | "open";
+export type StrongRequest = { sound: Blob | Int16Array; language: string; phrases: string[] } | "open";
 
 // Parakeet TDT 0.6B v3 by NVIDIA, trained further by Moondream and made small by Olicorne (all CC BY 4.0). Always the same files, whatever is published there later
 const FILES = "https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-ultra-onnx/resolve/1024c48eabd5238be40858ec784ddd2c67ab0a5a";
@@ -88,7 +88,7 @@ if (!self.name.startsWith("em-pthread")) self.onmessage = async ({ data }: Messa
     for (let i = 0; next; i++) {
       const heard: Impression = await next;
       next = listen(i + 1);
-      const { words } = await write(models, heard);
+      const { words } = await write(models, heard, data.phrases);
       post({ type: "words", words, done: pieces[i]![1] / sound.length, language: data.language });
     }
     post({ type: "done", duration: sound.length / RATE, language: data.language });

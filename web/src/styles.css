@@ -83,7 +83,8 @@ label { font-size: 0.9375rem; color: var(--soft); }
 .file { display: flex; align-items: center; gap: 1rem; color: var(--soft); }
 .settings { display: flex; flex-wrap: wrap; gap: 1rem 1.25rem; margin-top: 0.75rem; }
 .settings label { display: grid; gap: 0.5rem; min-width: 11rem; }
-.settings select { color: var(--text); font-size: 1rem; }
+.settings :is(select, input) { color: var(--text); font-size: 1rem; }
+.settings .wide { flex: 1 1 100%; max-width: 36rem; }
 .help { margin-top: 1.75rem; color: var(--soft); }
 .help summary { padding: 0.5rem 0; cursor: pointer; }
 .help code, .help pre { display: block; margin-top: 0.625rem; padding: 0.75rem 0.875rem; border-radius: 6px; background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }
@@ -289,7 +290,8 @@ mark.current { background: var(--lamp); color: var(--ink); }
   .intake { margin-top: 1.5rem; }
   .stage .joined { flex-direction: column; align-items: stretch; }
   .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .settings select { width: 100%; min-width: 0; }
+  .settings :is(select, input) { width: 100%; min-width: 0; }
+  .settings .wide { grid-column: 1 / -1; }
   .settings label { min-width: 0; }
   .library li a { grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1rem; }
   .library .name { grid-column: 1 / -1; white-space: normal; }

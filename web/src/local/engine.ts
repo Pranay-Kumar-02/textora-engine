@@ -78,6 +78,8 @@ const used = new Set<Kind>();
 let rest: ReturnType<typeof setTimeout> | undefined;
 /** The models take a few hundred MB of memory, so they go when they are not used for a while. */
 const REST = 15_000;
+/** When nothing happens for so long while a file is read, it won't go on. */
+const STUCK = 30_000;
 let current: { id: string; stop: () => void } | null = null;
 
 const FAILURES = { sound: "MEDIA_CORRUPT", model: "NETWORK_ERROR", speech: "SPEECH_FAILED" } as const;
@@ -102,11 +104,15 @@ async function transcribe(id: string, next: Saved, metadata: Job["metadata"]): P
   // Phones and laptops go to sleep otherwise, and the work stops
   const awake = await navigator.wakeLock?.request("screen").catch(() => null);
   try {
-    const file = await store.media(id);
-    if (!file) throw Object.assign(new Error("The file is no longer in this browser."), { reason: "sound" });
+    const stored = async () => {
+      const file = await store.media(id);
+      if (!file) throw Object.assign(new Error("The file is no longer in this browser."), { reason: "sound" });
+      return file;
+    };
+    const file = await stored();
     await update(next, { state: "AUDIO_EXTRACTION", progress: null });
     const words: Word[] = [];
-    const language = await listen(file, metadata, (event) => {
+    const hear = (event: SpeechEvent) => {
       if (event.type === "sound") show(id, { state: "AUDIO_EXTRACTION", progress: event.done });
       if (event.type === "model") show(id, { state: "MODEL_DOWNLOAD", progress: event.done });
       if (event.type === "words") {
@@ -114,7 +120,12 @@ async function transcribe(id: string, next: Saved, metadata: Job["metadata"]): P
         show(id, { state: "TRANSCRIBING", progress: event.done }, linesOf(words));
       }
       if (event.type === "done") show(id, {}, linesOf(words));
-      return event.type === "done" ? event.duration : 0;
+    };
+    const language = await listen(file, metadata, hear).catch(async (error: { reason?: string }) => {
+      if (error.reason !== "sound" || words.length || !texts.has(id) || texts.get(id)!.job.state === "CANCELLED") throw error;
+      // Safari sometimes loses a stored file while it is read. A fresh copy of it works
+      leaveEngines();
+      return listen(await stored(), metadata, hear);
     });
     const lines = linesOf(words);
     if (!lines.length) throw Object.assign(new Error("Nobody seems to speak in this file."), { reason: "silent" });
@@ -171,10 +182,17 @@ type Next = Pick<Elsewhere, "language" | "sure" | "sound">;
 function run(kind: Kind, request: QuickRequest | StrongRequest | SpeechRequest | TinyRequest, on: (event: SpeechEvent) => void, beside?: Kind): Promise<Heard | Next | null> {
   return new Promise((resolve, reject) => {
     const running = engineOf(kind, beside);
-    const fail = (error: Error) => { leaveEngines(); reject(error); };
+    let stuck: ReturnType<typeof setTimeout> | undefined;
+    const fail = (error: Error) => { clearTimeout(stuck); leaveEngines(); reject(error); };
+    const reads = typeof request === "object" && ("file" in request || request.sound instanceof Blob);
+    const wait = () => { clearTimeout(stuck); stuck = setTimeout(() => fail(Object.assign(new Error("The file could not be read to the end."), { reason: "sound" })), STUCK); };
+    if (reads) wait();
     current!.stop = () => fail(new DOMException("Stopped", "AbortError"));
     running.onerror = (e) => fail(Object.assign(new Error(e.message || "The speech engine stopped."), { reason: "speech" }));
     running.onmessage = ({ data }: MessageEvent<SpeechEvent | Elsewhere | { type: "not English" }>) => {
+      // Only while the file is read. What comes after that can take a while without a word
+      if (reads && data.type === "sound" && data.done < 1) wait();
+      else if (data.type !== "model") clearTimeout(stuck);
       if (data.type === "not English") return resolve(null);
       if (data.type === "elsewhere") return resolve(data);
       if (data.type === "error") return fail(Object.assign(new Error(data.message), { reason: data.reason }));

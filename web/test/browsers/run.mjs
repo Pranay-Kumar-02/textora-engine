@@ -106,6 +106,7 @@ const until = async (what, work, seconds, ...given) => {
 const picture = async (name) => {
   const file = join(out, `${kind}-${name}.png`);
   if (kind === "window") return;
+  if (kind === "safari") try { execFileSync("screencapture", ["-x", file.replace(".png", "-screen.png")], { timeout: 20000 }); } catch (error) { log(error.message); }
   if (kind === "iphone") simctl("io", UDID, "screenshot", file);
   else writeFileSync(file, phone ? adb("exec-out", "screencap", "-p") : Buffer.from(await ask("GET", "/screenshot"), "base64"));
 };
@@ -207,6 +208,7 @@ try {
     canvas: "OffscreenCanvas" in window, visible: document.visibilityState, drawn: await new Promise((go) => { let n = 0; const next = () => { n++; requestAnimationFrame(next); }; next(); setTimeout(() => go(n), 1000); }), gpu: !!(await navigator.gpu?.requestAdapter().catch(() => null)), locks: !!navigator.locks, recorder: "MediaRecorder" in window, share: "share" in navigator, width: innerWidth,
   }))));
 
+  await picture("start");
   await check("fits the screen", () => page(() => { const wide = document.documentElement.scrollWidth; if (wide > innerWidth) throw new Error(`${wide} px on ${innerWidth} px`); return `${wide} px`; }));
   await check("video to text", async () => { const [heard, took] = await read("talk.mp4", 240); right(heard); return `${took} s with the download: ${heard}`; });
   await picture("text");

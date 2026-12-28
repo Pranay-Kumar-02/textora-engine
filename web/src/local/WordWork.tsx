@@ -3,14 +3,15 @@ import { local } from "../api";
 import { saveFile } from "../device";
 import { clock } from "../format";
 import { inView, scrollTo } from "../motion";
+import ClipWork, { FIRST_LOOK } from "./ClipWork";
 import { isFiller, setWord, type Draft } from "./edit";
 import { findPrivate, maybeNames, type Found } from "./private";
 import type { Word } from "./speech.worker";
 import { after, cutTime, isIn, mark, partOf, pauses, unmark, wordsIn, type Loudness, type Part } from "./words";
 
-/** Work with single words: check those the model was not sure about, cut the recording, and hide private details. */
+/** Work with single words: check those the model was not sure about, cut the recording, make short clips, and hide private details. */
 
-export type Mode = "check" | "cut" | "hide";
+export type Mode = "check" | "cut" | "clip" | "hide";
 /**
  * Below this a word is worth a look. In a real meeting of five minutes that was every tenth word. About 4 in 10 of the wrong words
  * were among them, and every third of them was really wrong.
@@ -74,16 +75,28 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
   const list = useRef<HTMLOListElement>(null);
   const [picked, setPicked] = useState<[number, number] | null>(null);
   const [note, setNote] = useState("");
-  useEffect(() => { setPicked(null); setNote(""); }, [mode]);
+  // The part for a clip is still there after a look at something else. It is kept as a time, because words can change
+  const clip = useRef<Part | null>(null);
+  const [leaveOut, setLeaveOut] = useState(true);
+  const [look, setLook] = useState(FIRST_LOOK);
+  const [seen, setSeen] = useState(true);
+  useEffect(() => {
+    setNote("");
+    const kept = mode === "clip" ? all.flatMap((w, i) => (clip.current && isIn([clip.current], w) ? [i] : [])) : [];
+    setPicked(kept.length ? [kept[0]!, kept.at(-1)!] : null);
+    // Only when the mode changes
+  }, [mode]);
+  useEffect(() => { if (mode === "clip" && picked && all[picked[1]]) clip.current = [all[picked[0]]!.start, all[picked[1]]!.end]; }, [picked]);
 
   // The recording is only read when it is needed, and cuts are better with it
   const [loudness, setLoudness] = useState<Loudness | null>(null);
   useEffect(() => {
-    if (mode !== "cut" || !hasMedia) return;
+    // A clip with a picture has no use for it, and a long recording takes a while
+    if (!hasMedia || (mode !== "cut" && (mode !== "clip" || hasPicture))) return;
     let here = true;
     local!.loudness(jobId).then((l) => here && setLoudness(l), () => undefined);
     return () => { here = false; };
-  }, [mode, jobId, hasMedia]);
+  }, [mode, jobId, hasMedia, hasPicture]);
 
   const length = Math.max(lines.at(-1)?.end ?? 0, Number.isFinite(video.current?.duration) ? video.current!.duration : 0);
 
@@ -120,7 +133,7 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
   const markAll = (groups: [number, number][]) => change((p) => groups.reduce((sum, [a, b]) => mark(sum, placeOf(a, b)), p));
   const isMarked = picked !== null && all.slice(picked[0], picked[1] + 1).every((w) => isIn(parts, w));
   const act = () => {
-    if (!picked) return;
+    if (!picked || mode === "clip") return;
     if (isMarked) {
       // Only up to the words beside it, which may stay marked
       const [a, b] = picked;
@@ -132,6 +145,8 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
 
   // Playing
 
+  const skipped = useMemo(() => (mode === "cut" || (mode === "clip" && leaveOut) ? cuts : []), [mode, leaveOut, cuts]);
+  const clipPart = useMemo(() => (mode === "clip" && picked && all[picked[1]] ? partOf(all, picked[0], picked[1], loudness ?? undefined) : null), [mode, picked, all, loudness]);
   const until = useRef(Infinity);
   const play = useCallback((start: number, end = Infinity) => {
     const media = video.current;
@@ -149,7 +164,7 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
       if (media.paused) return;
       const now = media.currentTime;
       if (now >= until.current) { until.current = Infinity; return media.pause(); }
-      const cut = mode === "cut" ? cuts.find(([, b]) => b > now + 0.02) : undefined;
+      const cut = skipped.find(([, b]) => b > now + 0.02);
       if (cut && now >= cut[0] - 0.015) {
         if (cut[1] >= media.duration - 0.05) return media.pause();
         media.currentTime = cut[1];
@@ -162,7 +177,7 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
     const events = ["timeupdate", "play", "seeked"] as const;
     events.forEach((e) => media.addEventListener(e, look));
     return () => { clearTimeout(timer); events.forEach((e) => media.removeEventListener(e, look)); };
-  }, [video, mode, cuts]);
+  }, [video, skipped]);
   const hear = useCallback((w: Placed | undefined) => { if (w) play(w.start - 1, w.end + 0.6); }, [play]);
 
   // The word that is looked at stays in view
@@ -304,7 +319,8 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
   const doubtful = useMemo(() => new Set(mode === "check" ? unsure : []), [mode, unsure]);
   const suggested = new Set(open.flatMap((s) => Array.from({ length: s.to - s.from + 1 }, (_, i) => s.from + i)));
   const lookOf = (w: Placed, i: number) =>
-    (mode !== "check" && isIn(parts, w) ? (mode === "cut" ? "c" : "h") : doubtful.has(i) || suggested.has(i) ? "u" : i === now ? "n" : "-")
+    (mode === "clip" ? (isIn(hidden, w) ? "h" : isIn(skipped, w) ? "c" : i === now ? "n" : "-")
+      : mode !== "check" && isIn(parts, w) ? (mode === "cut" ? "c" : "h") : doubtful.has(i) || suggested.has(i) ? "u" : i === now ? "n" : "-")
     + (i === at || (picked && i >= picked[0] && i <= picked[1]) ? "p" : "-");
 
   const chosen = picked && all.slice(picked[0], picked[1] + 1).map((w) => w.text).join("").trim();
@@ -315,7 +331,10 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
 
   return (
     <>
-      <div className="edit-tools">
+      <div className={mode === "clip" ? "edit-tools still" : "edit-tools"}>
+        {mode === "clip" && (!hasMedia ? <p className="soft">There is no recording to make a clip from, only the text.</p> : (
+          <ClipWork {...{ jobId, name, draft, loudness, time, video, canPlay, hasPicture, look, leaveOut, onError }} words={all} range={picked} part={clipPart} onRange={(r) => { setPicked(r); getSelection()?.removeAllRanges(); }} onLook={setLook} onLeaveOut={setLeaveOut} onSeen={setSeen} onPlay={play} />
+        ))}
         {mode === "check" && (!knows ? (
           <p className="soft">The model that wrote this text doesn't say how sure it is. This works with new texts in English, and in 24 other European languages with the accuracy "Accurate".</p>
         ) : !word ? (
@@ -363,7 +382,7 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
             <p className="soft" role="status">{note || "Textora looks for phone and card numbers, email addresses, links and your names. It can miss some, so read the text too. The picture and the names of speakers stay as they are."}</p>
           </>
         )}
-        {mode !== "check" && !tooFew && (
+        {(mode === "cut" || mode === "hide") && !tooFew && (
           <div className="edit-row">
             {making !== null ? (
               <div className="making" role="status">Making the new {what === "sound" ? "recording" : what}, {Math.round(making * 100)}%<button className="quiet" onClick={() => abort.current?.abort()}>Stop</button></div>
@@ -379,10 +398,16 @@ export default function WordWork({ jobId, name, mode, draft, language, time, vid
           </div>
         )}
       </div>
-      <ol className={`words ${mode}`} ref={list} tabIndex={mode === "check" ? undefined : 0} aria-label={mode === "check" ? "The text" : "The text. Arrow keys choose a word, with Shift more of them, and Delete marks them"} onClick={click} onKeyDown={keys} lang={language === "unknown" ? undefined : language}>
+      <ol className={`words ${mode}`} ref={list} tabIndex={mode === "check" ? undefined : 0} aria-label={mode === "check" ? "The text" : `The text. Arrow keys choose a word${mode === "clip" ? ", with Shift more of them" : ", with Shift more of them, and Delete marks them"}`} onClick={click} onKeyDown={keys} lang={language === "unknown" ? undefined : language}>
         {rows.map((row, i) => <Row key={i} {...row} look={row.words.map((w, k) => lookOf(w, row.from + k)).join("")} rests={rests.get(i)?.join(" ") ?? ""} />)}
       </ol>
-      {mode !== "check" && chosen && (
+      {mode === "clip" && clipPart && chosen && !seen && (
+        <div className="pick">
+          <p role="status">{clock(after(skipped, clipPart[1]) - after(skipped, clipPart[0]))} <bdi className="soft">{chosen.length > 90 ? `${chosen.slice(0, 50)} … ${chosen.slice(-30)}` : chosen}</bdi></p>
+          <button className="button plain" onClick={() => list.current?.previousElementSibling && scrollTo(list.current.previousElementSibling as HTMLElement)}>To the preview</button>
+        </div>
+      )}
+      {mode !== "check" && mode !== "clip" && chosen && (
         <div className="pick">
           <p role="status"><bdi>{chosen.length > 90 ? `${chosen.slice(0, 50)} … ${chosen.slice(-30)}` : chosen}</bdi></p>
           {canPlay && <button className="button plain" onClick={() => play(all[picked![0]]!.start, isMarked ? Infinity : all[picked![1]]!.end + 0.1)}>Hear it</button>}

@@ -10,10 +10,11 @@ const FADE = 0.006;
 const TONE = 1000;
 /** The tone begins earlier and ends later than the words, because their times are not exact. */
 const ROOM = 0.15;
+export const withRoom = (hidden: Part[]) => hidden.reduce<Part[]>((all, [a, b]) => mark(all, [Math.max(0, a - ROOM), b + ROOM]), []);
 
 /** Make a new recording: parts cut out, private words replaced by a tone, subtitles drawn into the picture. */
 export async function make(file: Blob, { cuts, hidden: words, subtitles }: Changes, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
-  const hidden = words.reduce<Part[]>((all, [a, b]) => mark(all, [Math.max(0, a - ROOM), b + ROOM]), []);
+  const hidden = withRoom(words);
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const picture = await input.getPrimaryVideoTrack();
   if (subtitles && !picture) throw new Error("This file has sound, but no picture to put subtitles on.");

@@ -407,6 +407,29 @@ mark.current { background: var(--lamp); color: var(--ink); }
 .pick { position: sticky; z-index: 3; bottom: 1rem; display: flex; align-items: center; gap: 0.625rem; padding: 0.625rem 0.625rem 0.625rem 1.125rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 0.75rem 2rem rgb(0 0 0 / 40%); }
 .pick p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pick .button { min-height: 2.75rem; }
+.words.clip .picked > span, .words.clip .picked:hover > span { border-radius: 0; background: #4a4430; box-shadow: 0.15em 0 #4a4430, -0.15em 0 #4a4430; color: var(--text); }
+.words.clip .said.picked > span { color: var(--lamp); }
+
+/* A short clip: the preview beside how it looks */
+.edit-tools.still { position: static; }
+.clip-maker { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 1.75rem; }
+.clip-view { display: grid; place-items: center; height: 26rem; }
+.clip-view canvas { max-width: 100%; max-height: 100%; border-radius: 10px; background: #14191b; box-shadow: 0 0 0 1px var(--line); }
+.clip-view .moves { cursor: grab; touch-action: pan-y; }
+.clip-view .moves:active { cursor: grabbing; }
+.clip-look { display: grid; gap: 1rem; }
+.clip-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem 1rem; }
+.clip-fields label { display: grid; gap: 0.25rem; color: var(--soft); font-size: 0.9375rem; }
+.clip-fields .all { grid-column: 1 / -1; }
+.clip-fields :is(input, select) { width: 100%; min-height: 2.75rem; color: var(--text); font-size: 1rem; }
+.clip-fields input[type="range"] { min-height: 1.75rem; border: 0; background: none; accent-color: var(--lamp); }
+.colors { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0; border: 0; }
+.colors legend { float: left; margin-right: 0.5rem; padding: 0; }
+.colors label { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; cursor: pointer; }
+.colors input { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.colors span { width: 1.625rem; height: 1.625rem; border-radius: 50%; }
+.colors input:checked + span { box-shadow: 0 0 0 3px var(--base), 0 0 0 5px var(--text); }
+.colors input:focus-visible + span { outline: 2px solid var(--lamp); outline-offset: 7px; }
 .fast { grid-column: 2; padding: 0 0.625rem 0.25rem; color: var(--lamp); font-size: 0.875rem; }
 
 @media (min-width: 72rem) {
@@ -430,6 +453,10 @@ mark.current { background: var(--lamp); color: var(--ink); }
   .words li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .words p { font-size: 1.125rem; }
   .pick { bottom: 0.5rem; }
+  .clip-maker { grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+  .clip-view { height: auto; }
+  .clip-view canvas { max-height: 22rem; }
+  .modes button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 @media print {

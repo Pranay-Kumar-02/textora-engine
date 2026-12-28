@@ -2,6 +2,7 @@ import { ALL_FORMATS, AudioSample, BlobSource, BufferTarget, Conversion, Input, 
 import { fold } from "./formats";
 import type { Line } from "./lines";
 import { after, mark, type Part } from "./words";
+import { canvasOf } from "./clip";
 import { canWrite } from "./writes";
 
 /** What to change in a recording. Cuts and hidden parts have the times of the original, and subtitles those after the cuts. */
@@ -21,9 +22,9 @@ export async function make(file: Blob, { cuts, hidden: words, subtitles }: Chang
   const picture = await input.getPrimaryVideoTrack();
   if (subtitles && !picture) throw new Error("This file has sound, but no picture to put subtitles on.");
   const draws = picture && (subtitles || cuts.length);
-  if (draws && !("VideoEncoder" in window)) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
+  if (draws && !("VideoEncoder" in window)) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
   if (subtitles) await document.fonts.load("600 40px 'Archivo Variable'");
-  let canvas: OffscreenCanvas | null = null;
+  let canvas: HTMLCanvasElement | null = null;
   const target = new BufferTarget();
   const conversion = await Conversion.init({
     input, output: new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target }), showWarnings: false,
@@ -42,7 +43,7 @@ export async function make(file: Blob, { cuts, hidden: words, subtitles }: Chang
           moved.setDuration(left);
           return moved;
         }
-        canvas ??= new OffscreenCanvas(width, height);
+        canvas ??= canvasOf(width, height);
         const pen = canvas.getContext("2d")!;
         sample.draw(pen, 0, 0, width, height);
         const now = start + left / 2;
@@ -105,7 +106,7 @@ export function changeSound(cuts: Part[], hidden: Part[]): (sample: AudioSample)
   };
 }
 
-function write(pen: OffscreenCanvasRenderingContext2D, text: string, width: number, height: number): void {
+function write(pen: CanvasRenderingContext2D, text: string, width: number, height: number): void {
   let size = Math.max(14, Math.min(height * 0.055, width * 0.05));
   const rows = fold(text, width > height ? 42 : 26).split("\n");
   const font = () => { pen.font = `600 ${size}px "Archivo Variable", system-ui, sans-serif`; };

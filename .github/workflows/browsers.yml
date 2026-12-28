@@ -36,14 +36,20 @@ jobs:
 
   recordings:
     name: Make the recordings
-    runs-on: macos-15
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
     - uses: actions/checkout@v4
       with: { sparse-checkout: web/test }
-    - run: |
-        python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" -q install imageio-ffmpeg
-        bash web/test/browsers/recordings.sh "$("$RUNNER_TEMP/py/bin/python" -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" recordings
+    - name: Speak
+      shell: powershell
+      run: |
+        New-Item -ItemType Directory recordings | Out-Null
+        web/test/browsers/speech.ps1 "$PWD\recordings\speech.wav"
+    - shell: bash
+      run: |
+        pip install -q imageio-ffmpeg
+        bash web/test/browsers/recordings.sh "$(python -c 'import imageio_ffmpeg as f; print(f.get_ffmpeg_exe())')" recordings
     - uses: actions/upload-artifact@v4
       with: { name: recordings, path: recordings }
 

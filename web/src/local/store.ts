@@ -56,15 +56,36 @@ async function run<T>(store: "texts" | "media" | "meaning", mode: IDBTransaction
   });
 }
 
-// Files that the browser refuses to keep: when the disk is full, and in a private window of Safari. They last for this visit
+// Files that the browser refuses to keep, because the disk is full. They last for this visit
 const held = new Map<string, Blob>();
+/** Some browsers keep bytes but no files, for example Safari in a private window. More than this doesn't fit into the memory of a phone. */
+const MOST_BYTES = 400e6;
+interface Bytes { bytes: ArrayBuffer; type: string }
+
+async function keep(id: string, file: Blob): Promise<void> {
+  try {
+    await run("media", "readwrite", (s) => s.put(file, id));
+  } catch {
+    try {
+      if (file.size > MOST_BYTES) throw new Error("Too large");
+      const kept: Bytes = { bytes: await file.arrayBuffer(), type: file.type };
+      await run("media", "readwrite", (s) => s.put(kept, id));
+    } catch {
+      held.set(id, file);
+    }
+  }
+}
+async function kept(id: string): Promise<Blob | undefined> {
+  const it = held.get(id) ?? await run<Blob | Bytes | undefined>("media", "readonly", (s) => s.get(id));
+  return it && !(it instanceof Blob) ? new Blob([it.bytes], { type: it.type }) : it;
+}
 
 export const store = {
   all: () => run<Saved[]>("texts", "readonly", (s) => s.getAll()),
   get: (id: string) => run<Saved | undefined>("texts", "readonly", (s) => s.get(id)),
   put: (saved: Saved) => run("texts", "readwrite", (s) => s.put(saved)),
-  media: async (id: string) => held.get(id) ?? run<Blob | undefined>("media", "readonly", (s) => s.get(id)),
-  putMedia: (id: string, file: Blob) => run("media", "readwrite", (s) => s.put(file, id)).then(() => undefined, () => void held.set(id, file)),
+  media: kept,
+  putMedia: keep,
   understood: (id: string) => run<Understood | undefined>("meaning", "readonly", (s) => s.get(id)),
   putUnderstood: (understood: Understood) => run("meaning", "readwrite", (s) => s.put(understood)),
   async remove(id: string) {

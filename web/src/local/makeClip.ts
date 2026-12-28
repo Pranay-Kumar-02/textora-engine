@@ -1,5 +1,5 @@
 import { ALL_FORMATS, AudioSampleSink, AudioSampleSource, BlobSource, BufferTarget, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Input, Mp4OutputFormat, Output, VideoSampleSink } from "mediabunny";
-import { barsOf, before, drawClip, loadFont, SHAPES, type Look, type Plan } from "./clip";
+import { barsOf, before, canvasOf, drawClip, loadFont, SHAPES, type Look, type Plan } from "./clip";
 import { changeSound, withRoom } from "./make";
 import type { Loudness, Part } from "./words";
 import { canWrite } from "./writes";
@@ -12,7 +12,7 @@ export const rateFor = (rate: number) => { while (rate > 31) rate /= 2; return r
 
 /** Make the video of a clip. Only its own part of the recording is read, so that it takes as long for a short video as for a long one. */
 export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[], loudness: Loudness | null, onProgress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
-  if (!("VideoEncoder" in window)) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
+  if (!("VideoEncoder" in window)) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
   await Promise.all([loadFont(), canWrite()]);
   using input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   const [picture, sound] = await Promise.all([input.getPrimaryVideoTrack(), input.getPrimaryAudioTrack()]);
@@ -24,8 +24,8 @@ export async function makeClip(file: Blob, plan: Plan, look: Look, hidden: Part[
   const find = () => getFirstEncodableVideoCodec(["avc", "hevc", "vp9", "av1"], { width, height, bitrate: BITRATE });
   let codec = await find();
   if (!codec) { [width, height] = [(width * 2) / 3, (height * 2) / 3]; codec = await find(); }
-  if (!codec) throw new Error("This browser can't write videos. Chrome, Edge and Safari can.");
-  const canvas = new OffscreenCanvas(width, height);
+  if (!codec) throw new Error("This browser can't write videos. A new version of Chrome, Edge, Firefox or Safari can.");
+  const canvas = canvasOf(width, height);
   const pen = canvas.getContext("2d", { alpha: false })!;
 
   const target = new BufferTarget();

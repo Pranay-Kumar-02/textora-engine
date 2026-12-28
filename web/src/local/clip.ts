@@ -97,7 +97,9 @@ export function barsOf(loudness: Loudness, { outside, length }: Plan, count = 48
   return bars.map((bar) => Math.sqrt(bar / most));
 }
 
-type Pen = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+type Pen = CanvasRenderingContext2D;
+/** Not an OffscreenCanvas: Safari can't always make a video from one, and older browsers don't have it. */
+export const canvasOf = (width: number, height: number) => Object.assign(document.createElement("canvas"), { width, height });
 /** One picture of the recording, wherever it comes from. */
 export interface Frame { width: number; height: number; draw: (pen: Pen, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number) => void }
 export interface Moment { frame: Frame | null; time: number; plan: Plan; bars: number[] | null }
@@ -105,11 +107,11 @@ export interface Moment { frame: Frame | null; time: number; plan: Plan; bars: n
 const FONT = '"Archivo Variable", system-ui, sans-serif';
 export const loadFont = () => document.fonts.load(`700 40px ${FONT}`);
 
-const small = new Map<string, OffscreenCanvasRenderingContext2D>();
+const small = new Map<string, Pen>();
 /** Chrome draws canvases smaller than this with the processor, and fetching each picture from the graphics chip for that is slow. */
 const ROOMY = 256;
 const smallPen = (name: string) => {
-  const pen = small.get(name) ?? new OffscreenCanvas(ROOMY, ROOMY).getContext("2d", { alpha: false })!;
+  const pen = small.get(name) ?? canvasOf(ROOMY, ROOMY).getContext("2d", { alpha: false })!;
   small.set(name, pen);
   pen.imageSmoothingQuality = "high";
   return pen;

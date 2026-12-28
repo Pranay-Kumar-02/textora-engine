@@ -1,5 +1,5 @@
 // Uses the public website in a real browser, the way a visitor does: turns speech into text, opens it again, and saves a clip and a changed video.
-// node test/browsers/run.mjs <safari|iphone|ipad|chrome|firefox|edge> <folder with the recordings> <folder for what is saved>
+// node test/browsers/run.mjs <safari|iphone|android|chrome|firefox|edge|window> <folder with the recordings> <folder for what is saved>
 // On computers it speaks WebDriver itself, which every browser knows, also Safari. The browser of a phone is only told to open the page, and
 // a small script in the page asks here what to do.
 import { execFileSync, spawn } from "node:child_process";
@@ -19,7 +19,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // A web host that can do no more than GitHub Pages
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".woff2": "font/woff2" };
-const phone = kind === "iphone" || kind === "android";
+// "window" is any browser: open the address that it writes down
+const phone = ["iphone", "android", "window"].includes(kind);
 /** Asks for work and does it. A page that was loaded again gets the work its predecessor didn't finish. */
 const HELPER = `<script>(async () => {
   const me = String(Math.random());
@@ -104,6 +105,7 @@ const until = async (what, work, seconds, ...given) => {
 };
 const picture = async (name) => {
   const file = join(out, `${kind}-${name}.png`);
+  if (kind === "window") return;
   if (kind === "iphone") simctl("io", UDID, "screenshot", file);
   else writeFileSync(file, phone ? adb("exec-out", "screencap", "-p") : Buffer.from(await ask("GET", "/screenshot"), "base64"));
 };
@@ -184,6 +186,7 @@ const right = (heard) => { const lost = EXPECTED.filter((w) => !heard.toLowerCas
 
 try {
   if (kind === "iphone") simctl("openurl", UDID, APP);
+  else if (kind === "window") log("Open", APP);
   else if (phone) { adb("reverse", `tcp:${web.address().port}`, `tcp:${web.address().port}`); adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", APP); }
   else for (let tries = 0; ; tries++) try { await ask("GET", "/status"); break; } catch (error) { if (tries > 40) throw error; await wait(500); }
   if (!phone) {
@@ -206,6 +209,7 @@ try {
 
   log("frames", JSON.stringify(await page(async () => {
     const out = {};
+    if (!window.VideoFrame || !window.OffscreenCanvas) return "none";
     const make = (name, work) => { try { const f = work(); out[name] = `${f.format} ${f.codedWidth}x${f.codedHeight}`; f.close(); } catch (e) { out[name] = String(e); } };
     for (const [w, h] of [[1080, 1920], [720, 1280], [1280, 720], [1920, 1080], [640, 360]]) {
       const a = new OffscreenCanvas(w, h), b = document.createElement("canvas"); b.width = w; b.height = h;
